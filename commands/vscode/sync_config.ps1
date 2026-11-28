@@ -1,5 +1,5 @@
 # Updates %USERPROFILE%\.ssh\config from environment variables
-# set by commands\vscode.bat. Kept as a script so cmd.exe quote/^
+# set by commands\vscode\index.bat. Kept as a script so cmd.exe quote/^
 # escaping cannot split the command.
 $ErrorActionPreference = 'Stop'
 

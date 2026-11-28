@@ -1,22 +1,14 @@
 ﻿# Prepares files for copying to the remote Windows desktop over RDP.
-param([switch]$NoClipboard)
 $ErrorActionPreference = 'Stop'
-$source = Join-Path $PSScriptRoot 'install_openssh_server.ps1'
+$source = Join-Path $PSScriptRoot '..\setup-windows-access\remote\setup.ps1'
 if (-not (Test-Path -LiteralPath $source)) { throw 'OpenSSH setup script is missing.' }
-$reportId = [guid]::NewGuid().ToString('N')
 $reportTarget = ''
-if ($env:TAILSCALE -eq '1' -and $env:SERVER -and $env:PROJECT_DIR) {
-    $localTailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
-    if (Test-Path -LiteralPath $localTailscale) {
-        $candidate = (& $localTailscale ip -4 | Select-Object -First 1).Trim()
-        if ($candidate -match '^100(?:\.\d{1,3}){3}$') {
-            $reportTarget = $candidate
-            if (-not $NoClipboard) {
-                [IO.File]::WriteAllText((Join-Path $env:PROJECT_DIR '.srvx-ssh-setup'), ($env:SERVER + "`n" + $reportId + "`n"), [Text.Encoding]::ASCII)
-            }
-        }
-    }
-}
+$reportId = ''
+try {
+    $report = & (Join-Path $PSScriptRoot '..\..\shared\windows\ssh_user_report.ps1') -ProjectDir $env:PROJECT_DIR -Server $env:SERVER
+    $reportTarget = $report.Target
+    $reportId = $report.Id
+} catch { Write-Host ('Automatic USER report unavailable: ' + $_.Exception.Message) }
 
 $folder = Join-Path $env:TEMP ('srvx-openssh-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $folder | Out-Null
@@ -34,7 +26,7 @@ $cmd = @'
 set "SCRIPT=%~dp0__INSTALLER__"
 set "SRVX_REPORT_TARGET=__REPORT_TARGET__"
 set "SRVX_REPORT_ID=__REPORT_ID__"
-powershell.exe -NoProfile -Command "Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -NoExit -File ' + [char]34 + $env:SCRIPT + [char]34 + ' -LoginUser ' + [char]34 + $env:USERNAME + [char]34 + ' -ReportTarget ' + [char]34 + $env:SRVX_REPORT_TARGET + [char]34 + ' -ReportId ' + [char]34 + $env:SRVX_REPORT_ID + [char]34)"
+powershell.exe -NoProfile -Command "Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -NoExit -File ' + [char]34 + $env:SCRIPT + [char]34 + ' -Mode OpenSSHOnly -LoginUser ' + [char]34 + $env:USERNAME + [char]34 + ' -ReportTarget ' + [char]34 + $env:SRVX_REPORT_TARGET + [char]34 + ' -ReportId ' + [char]34 + $env:SRVX_REPORT_ID + [char]34)"
 if errorlevel 1 pause
 '@
 $cmd = $cmd.Replace('__INSTALLER__', $installerName)
@@ -56,17 +48,12 @@ $instructions = $instructions.Replace('__LAUNCHER__', $launcherName)
 [IO.File]::WriteAllText($readme, $instructions.Trim() + "`r`n", (New-Object Text.UTF8Encoding $true))
 
 $script = [IO.File]::ReadAllText($source, [Text.Encoding]::UTF8)
-$paste = "& {`r`n" + $script.Trim() + "`r`n}"
+$paste = "& {`r`n" + $script.Trim() + "`r`n} -Mode OpenSSHOnly"
 Write-Host ('Setup files: ' + $folder)
 Write-Host '===== SCRIPT FOR REMOTE ADMIN POWERSHELL ====='
 Write-Host $paste
 Write-Host '===== END OF SCRIPT ====='
-if ($NoClipboard) { exit 0 }
-
 if ($reportTarget) {
-    $watcher = Join-Path $PSScriptRoot 'wait_openssh_user.ps1'
-    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $watcher + '" -ProjectDir "' + $env:PROJECT_DIR + '" -Server "' + $env:SERVER + '"'
-    Start-Process -FilePath powershell.exe -ArgumentList $arguments -WindowStyle Hidden | Out-Null
     Write-Host 'srvx will add USER to config.bat automatically after the remote script sends it back.'
 }
 

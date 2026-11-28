@@ -10,7 +10,7 @@ REM @srvx needs_config=1
 chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 
-call "%~dp0..\shared\resolve_root.bat"
+call "%~dp0..\..\shared\resolve_root.bat"
 
 REM ==========================================
 REM СПРАВКА / АРГУМЕНТЫ
@@ -40,7 +40,7 @@ echo.
 exit /b 0
 
 :DO_UPDATE
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 set "VSCODE_CMD="
 if exist "%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd" set "VSCODE_CMD=%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd"
 if not defined VSCODE_CMD (
@@ -62,15 +62,14 @@ pause
 exit /b 0
 
 :LOAD_CONFIG
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 goto ERROR_END
 if not defined USER (
     echo [ОШИБКА] Для VS Code Remote-SSH укажите USER в config.bat и включите OpenSSH Server.
     exit /b 1
 )
 
-REM Host всегда из абсолютного пути проекта, не из config.bat
-call "%SRVX_ROOT%\shared\resolve_ssh_alias.bat"
+REM load_config.bat уже вычислил SSH_HOST_ALIAS из абсолютного пути проекта.
 REM Папка на сервере только из меню / аргумента, не из config.bat
 set "VSCODE_REMOTE_PATH="
 
@@ -149,7 +148,7 @@ if errorlevel 1 (
 
 set "SRVX_SSH_USE_KEY=0"
 if exist "%SSH_KEY%" (
-    call "%SRVX_ROOT%\shared\fix_key.bat" "%SSH_KEY%"
+    call "%SRVX_ROOT%\shared\ssh\fix_key.bat" "%SSH_KEY%"
     ssh -n -p %PORT% -i "%SSH_KEY%" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new %USER%@%SERVER% "exit" <nul >nul 2>&1
     if not errorlevel 1 (
         set "SRVX_SSH_USE_KEY=1"
@@ -164,7 +163,7 @@ if exist "%SSH_KEY%" (
 )
 
 if "!SRVX_SSH_USE_KEY!"=="0" (
-    call "%SRVX_ROOT%\shared\load_passwords.bat"
+    call "%SRVX_ROOT%\shared\config\load_passwords.bat"
 )
 
 dir /b "%USERPROFILE%\.vscode\extensions\ms-vscode-remote.remote-ssh*" >nul 2>&1
@@ -335,7 +334,7 @@ set "TARGET_PATH=!TARGET_PATH:\=/!"
 
 :OPEN_REMOTE
 
-call "%SRVX_ROOT%\shared\sync_ssh_config.bat"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0sync_config.ps1"
 if errorlevel 1 (
     echo [*] Предупреждение: не удалось обновить ~/.ssh/config.
 )
@@ -356,7 +355,7 @@ echo Запуск VS Code...
 
 REM URI собирается в PowerShell: в пути проекта есть символы вроде @,
 REM и percent-encoding (%3A, %40) cmd иначе разбирает как свои %%-переменные.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\open_vscode.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0open.ps1"
 if errorlevel 1 (
     echo [ОШИБКА] Не удалось запустить VS Code.
     goto ERROR_END

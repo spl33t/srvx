@@ -4,7 +4,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 
 REM ==========================================
 REM srvx — CLI Router
-REM Имена / алиасы / подписи — только из REM @srvx в commands\*.bat
+REM Имена / алиасы / подписи — из REM @srvx в commands\*.bat и commands\*\index.bat
 REM ==========================================
 
 set "SRVX_ROOT=%~dp0"
@@ -31,8 +31,13 @@ if not defined RAW (
     goto LOAD_FLAGS
 )
 
+set "ARGS="
+:COLLECT_ARGS
 shift
-set "ARGS=%*"
+if "%~1"=="" goto ARGS_DONE
+if defined ARGS (set "ARGS=%ARGS% %1") else (set "ARGS=%1")
+goto COLLECT_ARGS
+:ARGS_DONE
 
 for /f "usebackq tokens=1,2 delims=	" %%A in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\command_meta.ps1" -Root "%SRVX_ROOT%" -Action info -Name "%RAW%"`) do (
     set "CMD=%%A"
@@ -65,7 +70,7 @@ echo     %PROJECT_DIR%
 echo.
 echo Запускаем инициализацию...
 echo.
-call "%SRVX_ROOT%\commands\init.bat"
+call "%SRVX_ROOT%\commands\init\index.bat"
 if errorlevel 1 (
     endlocal
     exit /b 1
@@ -81,13 +86,15 @@ echo.
 
 :RUN_CMD
 
-if not exist "%SRVX_ROOT%\commands\%CMD%.bat" (
-    echo [ОШИБКА] Файл команды не найден: commands\%CMD%.bat
+set "CMD_FILE=%SRVX_ROOT%\commands\%CMD%.bat"
+if not exist "%CMD_FILE%" set "CMD_FILE=%SRVX_ROOT%\commands\%CMD%\index.bat"
+if not exist "%CMD_FILE%" (
+    echo [ОШИБКА] Файл команды не найден: %CMD_FILE%
     endlocal
     exit /b 1
 )
 
-call "%SRVX_ROOT%\commands\%CMD%.bat" %ARGS%
+call "%CMD_FILE%" %ARGS%
 set "EC=%ERRORLEVEL%"
 endlocal & exit /b %EC%
 

@@ -4,7 +4,8 @@
   Парсер контракта метаданных команд srvx.
 
 .DESCRIPTION
-  Единственный источник описания команды — блок в начале commands\<id>.bat:
+  Единственный источник описания команды — блок в начале commands\<id>.bat
+  или commands\<id>\index.bat:
 
     REM @srvx id=ssh
     REM @srvx label=Терминал (SSH)
@@ -16,7 +17,7 @@
     REM @srvx needs_config=1
 
   Обязательные поля: label, desc.
-  id по умолчанию = имя файла без .bat.
+  id по умолчанию = имя файла без .bat либо имя папки для index.bat.
   aliases — через запятую (без пробелов или с пробелами).
   order — число сортировки (меньше = выше).
   menu/default/needs_config — 1/0, true/false, yes/no.
@@ -55,7 +56,7 @@ function ConvertTo-SrvxBool([string]$Value, [bool]$Default) {
 function Read-SrvxCommandMeta {
     param([System.IO.FileInfo]$File)
 
-    $idDefault = [IO.Path]::GetFileNameWithoutExtension($File.Name)
+    $idDefault = if ($File.Name -ieq 'index.bat') { $File.Directory.Name } else { [IO.Path]::GetFileNameWithoutExtension($File.Name) }
     $meta = [ordered]@{
         id           = $idDefault
         label        = $null
@@ -113,7 +114,7 @@ function Read-SrvxCommandMeta {
         $meta.errors.Add('desc is required')
     }
     if ($meta.id -ne $idDefault) {
-        $meta.errors.Add("id='$($meta.id)' must match filename '$idDefault'")
+        $meta.errors.Add("id='$($meta.id)' must match command name '$idDefault'")
     }
 
     $meta.valid = ($meta.errors.Count -eq 0)
@@ -144,8 +145,14 @@ function Get-SrvxCommands {
         throw "commands dir not found: $CommandsDir"
     }
 
-    $items = Get-ChildItem -LiteralPath $CommandsDir -Filter '*.bat' -File |
-        ForEach-Object { Read-SrvxCommandMeta -File $_ }
+    $files = @(
+        Get-ChildItem -LiteralPath $CommandsDir -Filter '*.bat' -File
+        Get-ChildItem -LiteralPath $CommandsDir -Directory | ForEach-Object {
+            $index = Join-Path $_.FullName 'index.bat'
+            if (Test-Path -LiteralPath $index -PathType Leaf) { Get-Item -LiteralPath $index }
+        }
+    )
+    $items = @($files | ForEach-Object { Read-SrvxCommandMeta -File $_ })
 
     # Дубликаты aliases / id
     $seen = @{}
@@ -272,9 +279,9 @@ switch ($Action) {
         $items = @($valid | Where-Object {
             $_.menu -and ($hasConfig -or -not $_.needs_config) -and
             (($serverOs -eq 'windows' -and
-              ($_.id -in @('rdp', 'ping', 'init', 'install-openssh') -or
+              ($_.id -in @('rdp', 'ping', 'init', 'install-openssh', 'setup-windows-access', 'windows-region') -or
                ($hasSshUser -and $_.id -in @('ssh', 'vscode', 'winscp')))) -or
-             ($serverOs -ne 'windows' -and $_.id -notin @('rdp', 'install-openssh')))
+             ($serverOs -ne 'windows' -and $_.id -notin @('rdp', 'install-openssh', 'setup-windows-access', 'windows-region')))
         })
         $i = 0
         foreach ($c in $items) {

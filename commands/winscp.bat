@@ -12,7 +12,7 @@ setlocal DisableDelayedExpansion
 
 call "%~dp0..\shared\resolve_root.bat"
 
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 goto END
 if not defined USER (
     echo [ОШИБКА] Для WinSCP укажите USER в config.bat и включите OpenSSH Server/SFTP.
@@ -104,7 +104,7 @@ echo.
 goto LOAD_PASSWORD
 
 :SSH_KEY_FOUND
-call "%SRVX_ROOT%\shared\fix_key.bat" "%SSH_KEY%"
+call "%SRVX_ROOT%\shared\ssh\fix_key.bat" "%SSH_KEY%"
 
 echo ==========================================
 echo [1/2] SSH KEY
@@ -231,7 +231,7 @@ echo [2/2] PASSWORD FALLBACK
 echo ==========================================
 echo.
 
-call "%SRVX_ROOT%\shared\load_passwords.bat" "%PASSWORD_FILE%"
+call "%SRVX_ROOT%\shared\config\load_passwords.bat" "%PASSWORD_FILE%"
 
 if not defined PASSWORD (
     echo [ОШИБКА] В password.txt не указан пароль SSH.

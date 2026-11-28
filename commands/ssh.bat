@@ -24,8 +24,9 @@ REM ==========================================
 REM ЗАГРУЗКА КОНФИГА
 REM ==========================================
 
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 exit /b 1
+if /i "%~1"=="--run-file" goto RUN_REMOTE_FILE
 if not defined USER (
     echo [ОШИБКА] Для SSH укажите USER в config.bat и включите OpenSSH Server на Windows-сервере.
     exit /b 1
@@ -35,7 +36,7 @@ REM ==========================================
 REM ЗАГРУЗКА ПАРОЛЕЙ
 REM ==========================================
 
-call "%SRVX_ROOT%\shared\load_passwords.bat"
+call "%SRVX_ROOT%\shared\config\load_passwords.bat"
 
 REM ==========================================
 REM НАСТРОЙКА ПЕРЕХОДА В SUDO / ВЫПОЛНЕНИЯ КОМАНДЫ
@@ -149,7 +150,7 @@ if not exist "%SSH_KEY%" (
     goto TRY_PASSWORD
 )
 
-call "%SRVX_ROOT%\shared\fix_key.bat" "%SSH_KEY%"
+call "%SRVX_ROOT%\shared\ssh\fix_key.bat" "%SSH_KEY%"
 
 echo [1/2] Пробуем SSH-ключ...
 echo.
@@ -376,3 +377,35 @@ exit /b 1
 call :CLEANUP_ASKPASS
 endlocal
 exit /b 0
+
+:RUN_REMOTE_FILE
+if /i not "%SERVER_OS%"=="windows" (
+    echo [ОШИБКА] --run-file поддерживает только Windows-серверы.
+    endlocal & exit /b 1
+)
+if not "%~3"=="" if /i not "%~3"=="--require-elevated" if /i not "%~3"=="--check-only" (
+    echo [ОШИБКА] Неизвестный параметр --run-file: %~3
+    endlocal & exit /b 1
+)
+if not "%~4"=="" (
+    echo [ОШИБКА] У --run-file слишком много параметров.
+    endlocal & exit /b 1
+)
+if defined SRVX_SETUP_SSH_USER set "USER=%SRVX_SETUP_SSH_USER%"
+if not defined USER (
+    echo [ОШИБКА] Укажите SSH-пользователя для запуска файла.
+    endlocal & exit /b 1
+)
+if not exist "%~2" (
+    echo [ОШИБКА] Не найден локальный скрипт: %~2
+    endlocal & exit /b 1
+)
+if /i "%~3"=="--require-elevated" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\ssh\windows_transport.ps1" -Action RunFile -LocalFile "%~2" -RequireElevated
+) else if /i "%~3"=="--check-only" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\ssh\windows_transport.ps1" -Action RunFile -LocalFile "%~2" -CheckOnly
+) else (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\ssh\windows_transport.ps1" -Action RunFile -LocalFile "%~2"
+)
+set "EC=%ERRORLEVEL%"
+endlocal & exit /b %EC%

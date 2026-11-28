@@ -25,7 +25,7 @@ if not defined SERVER (
 )
 
 if /i "%SERVER_OS%"=="windows" if not defined USER if /i "%TAILSCALE%"=="1" (
-    for /f "usebackq delims=" %%A in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0import_openssh_user.ps1" -ProjectDir "%PROJECT_DIR%" -Server "%SERVER%"`) do set "USER=%%A"
+    for /f "usebackq delims=" %%A in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\windows\import_ssh_user_from_taildrop.ps1" -ProjectDir "%PROJECT_DIR%" -Server "%SERVER%"`) do set "USER=%%A"
     if defined USER echo [OK] USER автоматически получен через Taildrop.
 )
 
@@ -47,13 +47,13 @@ if /i "%SERVER_OS%"=="linux" if not defined USER (
 )
 
 if /i "%TAILSCALE%"=="1" (
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tailscale.ps1" -Action check
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\tailscale\peer.ps1" -Action check
     if errorlevel 1 exit /b 1
 )
 
 REM Не берём alias из config.bat — всегда путь проекта
 set "SSH_HOST_ALIAS="
-call "%~dp0resolve_ssh_alias.bat"
+call "%~dp0..\ssh\resolve_ssh_alias.bat"
 if errorlevel 1 (
     echo [ОШИБКА] Не удалось вычислить SSH_HOST_ALIAS
     exit /b 1

@@ -11,7 +11,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 
 call "%~dp0..\shared\resolve_root.bat"
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 (
   echo [ОШИБКА] Не удалось загрузить config.bat
   pause
@@ -39,7 +39,7 @@ echo.
 
 REM --- Проверка по SSH (предпочтительно) ---
 if exist "%SSH_KEY%" (
-  call "%SRVX_ROOT%\shared\fix_key.bat" "%SSH_KEY%"
+  call "%SRVX_ROOT%\shared\ssh\fix_key.bat" "%SSH_KEY%"
   where ssh.exe >nul 2>&1
   if not errorlevel 1 (
   echo Проверка сервисов lxqt-vnc / lxqt-novnc по SSH...

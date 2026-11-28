@@ -14,17 +14,20 @@ try {
         $lines = [IO.File]::ReadAllLines($marker)
         if ($lines.Length -ne 2 -or $lines[0] -ne $Server -or $lines[1] -notmatch '^[a-fA-F0-9]{32}$') { return }
         $report = Join-Path (Join-Path $env:USERPROFILE 'Downloads') ('srvx-ssh-user-' + $lines[1] + '.txt')
+        $content = [IO.File]::ReadAllText($config, [Text.Encoding]::UTF8)
+        $configuredUser = [regex]::Matches($content, '(?im)^set[ \t]+"USER=([^"\r\n]*)"[ \t]*\r?$')
+        if ($configuredUser.Count -eq 0) { throw 'USER property is missing from config.bat.' }
+        if ($configuredUser[$configuredUser.Count - 1].Groups[1].Value) {
+            Remove-Item -LiteralPath $marker -Force
+            if (Test-Path -LiteralPath $report) { Remove-Item -LiteralPath $report -Force }
+            return
+        }
         if (-not (Test-Path -LiteralPath $report)) { return }
         $userName = [IO.File]::ReadAllText($report, [Text.Encoding]::ASCII).Trim()
         if ($userName -notmatch '^[A-Za-z0-9._-]{1,64}$') { return }
-        $content = [IO.File]::ReadAllText($config, [Text.Encoding]::UTF8)
-        $replacement = "set `"USER=$userName`"`r`n"
-        $userLine = [regex]::new('(?im)^set[ \t]+"USER="(?:\r?\n|$)')
-        $updated = $userLine.Replace($content, $replacement, 1)
-        if ($updated -eq $content) { $updated = $content.TrimEnd("`r", "`n") + "`r`n" + $replacement }
-        [IO.File]::WriteAllText($config, $updated, (New-Object Text.UTF8Encoding $false))
-        Remove-Item -LiteralPath $marker, $report -Force
+        & (Join-Path $PSScriptRoot '..\config\set_ssh_user.ps1') -Path $config -User $userName
         Write-Output $userName
+        Remove-Item -LiteralPath $marker, $report -Force
     } finally {
         $mutex.ReleaseMutex()
     }

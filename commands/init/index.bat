@@ -10,7 +10,7 @@ REM @srvx needs_config=0
 chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
 
-call "%~dp0..\shared\resolve_root.bat"
+call "%~dp0..\..\shared\resolve_root.bat"
 
 echo ==========================================
 echo  srvx init — настройки проекта
@@ -49,7 +49,7 @@ set "TS_MODE="
 set "TS_RESULT=%TEMP%\srvx-tailscale-%RANDOM%%RANDOM%.txt"
 if exist "%TS_RESULT%" del /f /q "%TS_RESULT%" >nul 2>&1
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\tailscale.ps1" -Action pick -ResultFile "%TS_RESULT%"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\tailscale\peer.ps1" -Action pick -ResultFile "%TS_RESULT%"
 if exist "%TS_RESULT%" (
     for /f "usebackq tokens=1,* delims==" %%A in ("%TS_RESULT%") do (
         if /i "%%A"=="MODE" set "TS_MODE=%%B"
@@ -109,13 +109,13 @@ if not defined IN_AUTO_SUDO set "IN_AUTO_SUDO=1"
 if /i "%IN_TAILSCALE%"=="1" (
     echo.
     echo Проверка OpenSSH на выбранном узле Tailscale...
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\probe_ssh.ps1" -Server "%IN_SERVER%" -Port "%IN_PORT%"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\ssh\probe_ssh.ps1" -Server "%IN_SERVER%" -Port "%IN_PORT%"
     if errorlevel 1 if not errorlevel 2 set "SSH_PROBE_FAILED=1"
 )
 if /i "%IN_SERVER_OS%"=="windows" (
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\write_config.ps1" -Path "%CONFIG_FILE%" -Server "%IN_SERVER%" -ServerOS windows -Tailscale "%IN_TAILSCALE%" -Port "%IN_PORT%" -AutoSudo "%IN_AUTO_SUDO%"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0write_config.ps1" -Path "%CONFIG_FILE%" -Server "%IN_SERVER%" -ServerOS windows -Tailscale "%IN_TAILSCALE%" -Port "%IN_PORT%" -AutoSudo "%IN_AUTO_SUDO%"
 ) else (
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\write_config.ps1" -Path "%CONFIG_FILE%" -Server "%IN_SERVER%" -ServerOS linux -Tailscale "%IN_TAILSCALE%" -User "%IN_USER%" -Port "%IN_PORT%" -AutoSudo "%IN_AUTO_SUDO%"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0write_config.ps1" -Path "%CONFIG_FILE%" -Server "%IN_SERVER%" -ServerOS linux -Tailscale "%IN_TAILSCALE%" -User "%IN_USER%" -Port "%IN_PORT%" -AutoSudo "%IN_AUTO_SUDO%"
 )
 if errorlevel 1 goto FAIL
 
@@ -128,10 +128,18 @@ if errorlevel 1 goto FAIL
 if /i "%IN_SERVER_OS%"=="windows" (
     echo.
     echo Готово. Для подключения: srvx rdp
-    if defined SSH_PROBE_FAILED (
-        echo OpenSSH на порту 22 не отвечает. Можно попробовать установку через WinRM или RDP.
-        choice /C YN /N /M "Настроить OpenSSH на сервере? [Y/N]: "
-        if not errorlevel 2 call "%SRVX_ROOT%\commands\install-openssh.bat"
+    if /i "%IN_TAILSCALE%"=="1" (
+        echo.
+        if defined SSH_PROBE_FAILED echo OpenSSH на порту 22 не отвечает. Проверим WinRM; если он недоступен, потребуется запуск через RDP.
+        choice /C YN /N /M "Настроить Tailscale, RDP и SSH на сервере сейчас? [Y/N]: "
+        if not errorlevel 2 (
+            call "%SRVX_ROOT%\commands\setup-windows-access\index.bat"
+            if errorlevel 1 (
+                echo [!] config.bat создан, но настройка доступа к Windows ещё не завершена.
+                endlocal
+                exit /b 1
+            )
+        )
     )
     echo.
     call :HOLD_IF_NEW_WINDOW

@@ -10,7 +10,7 @@
 #>
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('pick', 'check', 'show', 'selftest')]
+    [ValidateSet('pick', 'check', 'show', 'exe', 'selftest')]
     [string]$Action,
 
     [string]$ResultFile = ''
@@ -415,6 +415,12 @@ function Invoke-SelfTest {
 }
 
 switch ($Action) {
+    'exe' {
+        $exe = Find-TailscaleExe
+        if (-not $exe) { exit 1 }
+        Write-Output $exe
+        exit 0
+    }
     'pick' {
         Invoke-Pick
         exit 0

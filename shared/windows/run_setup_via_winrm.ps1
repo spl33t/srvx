@@ -1,12 +1,16 @@
-# Tries to run the local OpenSSH setup script on a Windows host over WinRM.
+# Runs a local setup script on a Windows host over WinRM.
+# The caller selects the setup script and mode.
 param(
     [Parameter(Mandatory = $true)]
-    [string]$Server
+    [string]$Server,
+    [Parameter(Mandatory = $true)]
+    [string]$ScriptPath,
+    [ValidateSet('Full', 'OpenSSHOnly')][string]$Mode = 'Full',
+    [string]$UserResultFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
-$scriptPath = Join-Path $PSScriptRoot 'install_openssh_server.ps1'
-if (-not (Test-Path -LiteralPath $scriptPath)) { throw 'OpenSSH setup script is missing.' }
+if (-not (Test-Path -LiteralPath $ScriptPath)) { throw 'Remote setup script is missing.' }
 
 function Test-TcpPort([string]$HostName, [int]$Port) {
     $client = New-Object Net.Sockets.TcpClient
@@ -50,8 +54,12 @@ $credential = Get-Credential -Message ('Administrator account on ' + $Server)
 if ($null -eq $credential) { exit 1 }
 
 try {
-    Invoke-Command -ComputerName $Server -Port $endpoint.Port -UseSSL:$endpoint.SSL -Credential $credential -FilePath $scriptPath -ErrorAction Stop
-    Write-Host 'Remote OpenSSH setup finished.'
+    Invoke-Command -ComputerName $Server -Port $endpoint.Port -UseSSL:$endpoint.SSL -Credential $credential -FilePath $ScriptPath -ArgumentList $Mode -ErrorAction Stop
+    if ($UserResultFile) {
+        try { [IO.File]::WriteAllText($UserResultFile, $credential.UserName, [Text.Encoding]::ASCII) }
+        catch { Write-Warning ('Could not save WinRM username: ' + $_.Exception.Message) }
+    }
+    Write-Host 'Remote setup finished.'
     exit 0
 } catch {
     Write-Host ('Remote setup failed: ' + $_.Exception.Message)

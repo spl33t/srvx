@@ -10,8 +10,8 @@ REM @srvx needs_config=1
 chcp 65001 >nul
 setlocal EnableExtensions DisableDelayedExpansion
 
-call "%~dp0..\shared\resolve_root.bat"
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%~dp0..\..\shared\resolve_root.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 exit /b 1
 if /i not "%SERVER_OS%"=="windows" (
     echo [ОШИБКА] RDP доступен для Windows-сервера.
@@ -25,7 +25,7 @@ if errorlevel 1 (
 
 set "RDP_LOGIN=%RDP_USER%"
 if not defined RDP_LOGIN set "RDP_LOGIN=%USER%"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\save_rdp_credential.ps1" -Server "%SERVER%" -PasswordFile "%PASSWORD_FILE%"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0save_credential.ps1" -Server "%SERVER%" -PasswordFile "%PASSWORD_FILE%"
 if errorlevel 1 echo [!] Не удалось сохранить RDP-пароль. mstsc запросит его при подключении.
 
 echo Открываем удалённый рабочий стол: %SERVER%

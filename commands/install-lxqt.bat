@@ -10,7 +10,7 @@ REM @srvx needs_config=1
 chcp 65001 >nul
 setlocal DisableDelayedExpansion
 call "%~dp0..\shared\resolve_root.bat"
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 (
   echo [ОШИБКА] load_config не удался
   pause

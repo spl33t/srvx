@@ -11,7 +11,7 @@ chcp 65001 >nul
 setlocal DisableDelayedExpansion
 
 call "%~dp0..\shared\resolve_root.bat"
-call "%SRVX_ROOT%\shared\load_config.bat"
+call "%SRVX_ROOT%\shared\config\load_config.bat"
 if errorlevel 1 exit /b 1
 
 echo ==========================================
@@ -20,7 +20,7 @@ echo ==========================================
 echo.
 if /i "%SERVER_OS%"=="windows" (echo Цель: RDP %SERVER%:3389) else (echo Цель: %USER%@%SERVER%:%PORT%)
 if /i "%TAILSCALE%"=="1" (
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\tailscale.ps1" -Action show
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRVX_ROOT%\shared\tailscale\peer.ps1" -Action show
     if errorlevel 1 exit /b 1
 )
 echo.
@@ -39,13 +39,9 @@ if errorlevel 1 (
 )
 
 if exist "%SSH_KEY%" (
-    call "%SRVX_ROOT%\shared\fix_key.bat" "%SSH_KEY%"
+    call "%SRVX_ROOT%\shared\ssh\fix_key.bat" "%SSH_KEY%"
     echo Проверка по SSH-ключу...
-    if /i "%SERVER_OS%"=="windows" (
-        ssh -n -p %PORT% -i "%SSH_KEY%" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new %USER%@%SERVER% "hostname" <nul
-    ) else (
-        ssh -n -p %PORT% -i "%SSH_KEY%" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new %USER%@%SERVER% "echo OK; hostname; uptime" <nul
-    )
+    ssh -n -p %PORT% -i "%SSH_KEY%" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new %USER%@%SERVER% "echo OK; hostname; uptime" <nul
 ) else (
     echo [!] Ключ не найден: %SSH_KEY%
     echo Пробуем TCP-порт через PowerShell...
