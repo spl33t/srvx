@@ -1,1 +1,2 @@
 *.bat text eol=crlf
+commands/proxy/remote/* text eol=lf

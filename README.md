@@ -51,10 +51,41 @@
 | `srvx vscode --update` | Обновить расширение Remote - SSH |
 | `srvx winscp` или `srvx sftp` | Открыть SFTP в WinSCP |
 | `srvx ping` | Проверить SSH/TCP или порт RDP 3389 |
+| `srvx proxy setup` | Установить HTTPS-прокси на Windows/Linux-сервере |
+| `srvx proxy --target http://localhost:5173` | Открыть локальное приложение через HTTPS и SSH-туннель |
 | `srvx lxqt` или `srvx desktop` | Открыть LXQt/noVNC в браузере |
 | `srvx install-lxqt` | Установить LXQt, TigerVNC и noVNC на Ubuntu-сервере |
 
 `srvx region` настраивает системную локаль, текущую учётную запись, экран входа и новые учётные записи. Уже существующие другие профили Windows и собственные настройки приложений не меняются автоматически. `srvx region --check` показывает проверенную область и компоненты языка; пакет интерфейса и компонент ввода проверяются отдельно.
+
+### HTTPS-прокси для локального приложения
+
+Прокси использует **Windows- или Linux-сервер из `config.bat`** как входную точку, а приложение работает на Windows-компьютере, где запущена команда. Нужен SSH с разрешённым remote forwarding. Для Linux требуются systemd (рекомендуются Debian/Ubuntu), `root` или `AUTO_SUDO=1` с доступом к sudo; для Windows — OpenSSH и административная SSH-сессия (`USER` в конфигурации).
+
+```bat
+srvx proxy setup
+srvx proxy --target http://localhost:5173
+```
+
+`setup` устанавливает отдельный Caddy: на Linux — службу `srvx-proxy.service`, на Windows — задачу `srvx-proxy` с запуском от SYSTEM при старте ОС и перезапуском после сбоя. На Linux при необходимости устанавливаются `python3`, `curl` и CA-сертификаты через `apt`; на Windows используются штатный PowerShell и скачанный `caddy.exe`, без WSL и Python. Повторный запуск сохраняет сертификаты и активные маршруты. Каждая команда `proxy --target` создаёт обратный SSH-туннель с портом на loopback сервера и регистрирует маршрут; при завершении SSH-сессии маршрут удаляется. Caddy остаётся запущенным, данные CA и сертификатов сохраняются, временные маршруты очищаются при перезагрузке сервера. `GatewayPorts` должен быть `no` или `clientspecified`.
+
+Домен необязателен. Без параметров адреса команда использует `https://<SERVER>:8443`. Можно указать полный URL, домен или другой порт для второго приложения:
+
+```bat
+srvx proxy --target http://localhost:5173 --url https://203.0.113.10:8443
+srvx proxy --target http://localhost:3000 --port 8444
+srvx proxy --target http://localhost:5173 --domain web.dev.example.com
+```
+
+Замените пример IP своим адресом. Если `SERVER` — адрес Tailscale для SSH, укажите публичный IP отдельно через `--url`. `--domain` использует порт `443`; `--port` меняет порт, а с полным `--url` порт задаётся внутри URL. Занятый маршрут не перехватывается: остановите предыдущую команду или выберите другой URL.
+
+Режим `--tls auto` выбирает публичный ACME-сертификат для публичного IP/домена и собственную CA для частного IP, localhost и локальных имён. Доступны явные `--tls public` и `--tls internal`. Для публичного IP Caddy использует профиль Let's Encrypt `shortlived` и автоматически продлевает сертификат. См. [сертификаты Let's Encrypt на IP](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/) и [настройку ACME в Caddy](https://caddyserver.com/docs/caddyfile/directives/tls#acme).
+
+Откройте выбранный HTTPS-порт в брандмауэре/NAT. Для выдачи **и продления публичного сертификата** сервер должен быть доступен извне также по TCP `80` (HTTP-01) либо `443` (TLS-ALPN-01), даже если ссылка содержит `:8443`. Для домена DNS должен вести на этот сервер. Порты и службы других прокси должны быть согласованы: srvx не меняет чужую конфигурацию Caddy/nginx и не открывает брандмауэр автоматически. Служебные порты `20191` и `20192` слушают только loopback. Установка маршрута не означает, что ACME уже выпустил сертификат. Диагностика на Linux: `journalctl -u srvx-proxy -f`; на Windows: `%ProgramData%\srvx-proxy\caddy.stderr.log` и состояние задачи `srvx-proxy`.
+
+Для собственной CA корневой сертификат сохраняется в `.srvx/proxy-ca.crt`. Установите его в доверенные корневые сертификаты на каждом клиентском устройстве, прежде чем открывать ссылку; иначе браузер покажет ошибку доверия. srvx не меняет хранилище доверия автоматически.
+
+Команда выводит `PUBLIC_URL=https://...`; `--json` выводит объект с `url`, `target`, `tls` и `hmr`. Те же данные сохраняются в `.srvx/proxy.json` и в отдельном `.srvx/proxy-<id>.json` для каждого URL. Файлы состояния удаляются при остановке соответствующего туннеля. Для Vite используйте `server.hmr` из поля `hmr`: там указаны `protocol: "wss"`, фактический `host` и `clientPort`, включая нестандартный порт. WebSocket проксируется автоматически; HTTP Host передаётся как адрес `--target`, чтобы dev-сервер видел свой локальный адрес. Допустим HTTP(S) origin без пути, query и credentials; для HTTPS upstream сертификат проверяется на сервере. `--dry-run` показывает параметры без SSH и записи состояния. Справка: `srvx proxy --help`.
 
 ### Конфигурация и доступ
 
@@ -159,10 +190,34 @@ Run commands **from the project directory**. That is where `srvx` reads `config.
 | `srvx vscode --update` | Update the Remote - SSH extension |
 | `srvx winscp` or `srvx sftp` | Open SFTP in WinSCP |
 | `srvx ping` | Check SSH/TCP or RDP port 3389 |
+| `srvx proxy setup` | Install the HTTPS proxy on a Windows/Linux server |
+| `srvx proxy --target http://localhost:5173` | Expose a local app through HTTPS and an SSH tunnel |
 | `srvx lxqt` or `srvx desktop` | Open LXQt/noVNC in a browser |
 | `srvx install-lxqt` | Install LXQt, TigerVNC, and noVNC on an Ubuntu server |
 
 `srvx region` configures the system locale, current account, sign-in screen, and new accounts. Other existing Windows profiles and application-specific settings are not changed automatically. `srvx region --check` reports its audit scope and language components; display language packs and input support are checked separately.
+
+### HTTPS proxy for a local app
+
+The app runs on the Windows computer executing srvx; the **Windows or Linux server in `config.bat`** is the HTTPS entry point. Requires SSH with remote forwarding. Linux needs systemd (Debian/Ubuntu recommended) and root or `AUTO_SUDO=1` with sudo access. Windows needs OpenSSH, `USER` in the configuration, and an administrative SSH session. SSH `GatewayPorts` must be `no` or `clientspecified`.
+
+```bat
+srvx proxy setup
+srvx proxy --target http://localhost:5173
+srvx proxy --target http://localhost:5173 --url https://203.0.113.10:8443
+srvx proxy --target http://localhost:3000 --port 8444
+srvx proxy --target http://localhost:5173 --domain web.dev.example.com
+```
+
+Replace the example IP with your server's address. `setup` installs dedicated Caddy: a `srvx-proxy.service` systemd service on Linux, or an `srvx-proxy` scheduled task running as SYSTEM at startup with failure recovery on Windows. Missing Python 3, curl and CA certificates are installed through apt on Linux when available. Windows uses native PowerShell and `caddy.exe`, without WSL or Python. Repeat setup preserves certificates and existing routes. A running command owns its URL and a loopback SSH reverse forward. Closing the SSH session removes the route; Caddy and certificate storage remain. Transient routes do not survive a server reboot.
+
+Domains are optional. The default is `https://<SERVER>:8443`; `--domain` selects port 443, `--port` overrides it, and `--url` specifies the full origin including port. If SSH uses a Tailscale address, pass the public address separately with `--url`. Multiple apps can use different ports. Existing URL ownership is never replaced.
+
+`--tls auto` selects public ACME for public IPs/domains and Caddy's internal CA for private/local addresses. Override with `--tls public` or `--tls internal`. Public IP certificates use Let's Encrypt's `shortlived` profile with renewal handled by Caddy; see [Let's Encrypt IP certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/) and [Caddy ACME configuration](https://caddyserver.com/docs/caddyfile/directives/tls#acme).
+
+Allow the URL's HTTPS port through the firewall/NAT. Public certificate issuance **and renewal** also need inbound TCP 80 (HTTP-01) or 443 (TLS-ALPN-01), even for URLs on port 8443. Domain DNS must point to the server. Coordinate occupied ports with other proxies; srvx does not edit their configurations or open firewall rules. Its administration/health ports 20191/20192 bind only to loopback. Certificate issuance continues asynchronously after route registration; check `journalctl -u srvx-proxy -f` on Linux, or `%ProgramData%\srvx-proxy\caddy.stderr.log` and the `srvx-proxy` task on Windows. For internal TLS, install `.srvx/proxy-ca.crt` in each client's trusted root store; srvx does not install trust automatically.
+
+The command prints `PUBLIC_URL=https://...`, or JSON with `--json`. Connection details (`url`, `target`, `tls`, `hmr`) are saved to `.srvx/proxy.json` and one `.srvx/proxy-<id>.json` per URL while the tunnel runs. Vite's `server.hmr` can use the `hmr` object directly: `wss`, the actual host, and `clientPort`. WebSocket upgrades work automatically; upstream HTTP Host is rewritten to the local target's authority. Targets must be HTTP(S) origins without paths, queries or credentials; HTTPS upstream certificates are verified by the server. `--dry-run` shows details without SSH or runtime state writes. Run `srvx proxy --help` for options.
 
 ### Configuration and credentials
 

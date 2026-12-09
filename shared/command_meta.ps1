@@ -280,7 +280,7 @@ switch ($Action) {
             $_.menu -and ($hasConfig -or -not $_.needs_config) -and
             (($serverOs -eq 'windows' -and
               ($_.id -in @('rdp', 'ping', 'init', 'install-openssh', 'setup-windows-access', 'windows-region') -or
-               ($hasSshUser -and $_.id -in @('ssh', 'vscode', 'winscp')))) -or
+               ($hasSshUser -and $_.id -in @('ssh', 'vscode', 'winscp', 'proxy')))) -or
              ($serverOs -ne 'windows' -and $_.id -notin @('rdp', 'install-openssh', 'setup-windows-access', 'windows-region')))
         })
         $i = 0
