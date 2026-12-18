@@ -36,6 +36,16 @@ func (c *Client) Apply(ctx context.Context, release Release, target string, feed
 			return false, err
 		}
 	}
+	// Match the cleanup worker's Executable(): Windows 8.3 aliases and junctions
+	// must not produce different paths in the pending-update record.
+	target, err = filepath.Abs(target)
+	if err != nil {
+		return false, err
+	}
+	target, err = filepath.EvalSymlinks(target)
+	if err != nil {
+		return false, fmt.Errorf("путь установленного бинарника: %w", err)
+	}
 	fmt.Fprintln(feedback, "[*] Загружаем SHA256SUMS из того же релиза...")
 	response, err := c.get(ctx, c.assetURL(release.Tag, "SHA256SUMS"))
 	if err != nil {

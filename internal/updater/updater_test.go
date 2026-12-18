@@ -263,6 +263,7 @@ func TestVerifiedUpdateOfRunningExecutable(t *testing.T) {
 	target := filepath.Join(dir, base)
 	oldData, _ := os.ReadFile(old)
 	_ = os.WriteFile(target, oldData, 0755)
+	target = updateTestPath(t, target)
 	for _, name := range []string{"srvx.toml", "password.txt", "my_key"} {
 		_ = os.WriteFile(filepath.Join(dir, name), []byte("untouched fixture"), 0600)
 	}

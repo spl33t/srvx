@@ -35,6 +35,7 @@ git push origin v1.0.0
 ```
 
 Workflow [Release](.github/workflows/release.yml) запускается при push тега `v*`.
+При push в `master` тот же workflow выполняет только тесты, без публикации.
 Сначала он выполняет `go run ./tools/build test` на Windows, macOS и Linux.
 После успешных тестов `go run ./tools/build release` собирает шесть архивов:
 Windows (`.zip`), macOS и Linux (`.tar.gz`), для каждой ОС — amd64 и arm64.
