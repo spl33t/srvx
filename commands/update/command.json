@@ -1,0 +1,9 @@
+{
+  "id": "update",
+  "label": "Обновить srvx",
+  "description": "Проверить и установить новый стабильный релиз клиента",
+  "order": 910,
+  "menu": false,
+  "needsConfig": false,
+  "platforms": ["windows", "darwin", "linux"]
+}

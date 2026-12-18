@@ -1,7 +1,14 @@
+/dist/
+/registry_generated.go
+/srvx.exe
+/srvx
 config.bat
+srvx.toml
 password.txt
 my_key
 my_key.ppk
 .srvx-ssh-setup
 .srvx/
 __pycache__/
+.srvx-go-*
+.srvx-go.update.lock

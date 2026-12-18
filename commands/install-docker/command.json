@@ -1,0 +1,10 @@
+{
+  "id": "install-docker",
+  "label": "Установить Docker",
+  "description": "Установить Docker Engine, Compose и Buildx на удалённый Ubuntu/Debian",
+  "order": 45,
+  "menu": true,
+  "needsConfig": true,
+  "platforms": ["windows", "darwin", "linux"],
+  "serverPlatforms": ["linux"]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "init",
+  "label": "Инициализировать (создать конфиг)",
+  "aliases": [],
+  "description": "Создать srvx.toml и password.txt; при запущенном Tailscale — выбор узла",
+  "order": 90,
+  "menu": true,
+  "needsConfig": false,
+  "platforms": [
+    "windows",
+    "darwin",
+    "linux"
+  ]
+}

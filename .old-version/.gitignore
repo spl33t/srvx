@@ -1,0 +1,8 @@
+config.bat
+srvx.toml
+password.txt
+my_key
+my_key.ppk
+.srvx-ssh-setup
+.srvx/
+__pycache__/

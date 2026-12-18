@@ -1,0 +1,76 @@
+name: srvx-sish
+services:
+  sish:
+    image: @@SISH_IMAGE@@
+    network_mode: host
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 192m
+    pids_limit: 128
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./keys:/keys
+      - ./pubkeys:/pubkeys:ro
+    command:
+      - --ssh-address=@@IP@@:2222
+      - --http-address=127.0.0.1:8080
+      - --domain=@@IP@@
+      - --private-keys-directory=/keys
+      - --private-key-passphrase=
+      - --authentication=true
+      - --authentication-password=
+      - --authentication-keys-directory=/pubkeys
+      - --authentication-key-request-url=
+      - --authentication-password-request-url=
+      - --https=false
+      - --proxy-ssl-termination=true
+      - --http-trusted-proxies=127.0.0.1/32
+      - --redirect-root=false
+      - --bind-root-domain=true
+      - --bind-any-host=true
+      - --bind-http-path=false
+      - --strip-http-path=true
+      - --bind-random-subdomains=false
+      - --force-requested-subdomains=true
+      - --verify-dns=false
+      - --bind-random-ports=false
+      - --force-requested-ports=true
+      - --tcp-address=127.0.0.1
+      - --force-tcp-address=true
+      - --localhost-as-all=false
+      - --port-bind-range=8443-8499
+      - --idle-connection=false
+      - --http-load-balancer=false
+      - --tcp-load-balancer=false
+      - --tcp-aliases=false
+      - --sni-proxy=false
+      - --admin-console=false
+      - --service-console=false
+  tls:
+    image: @@TLS_IMAGE@@
+    # The master reads root-only PEM files, then workers drop to haproxy.
+    user: "0:0"
+    network_mode: host
+    restart: unless-stopped
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 64
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./config:/usr/local/etc/haproxy:ro
+      - ./certs:/certs:ro
+  certbot:
+    image: @@CERTBOT_IMAGE@@
+    profiles: [maintenance]
+    network_mode: host
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./letsencrypt:/etc/letsencrypt
+      - ./acme-work:/var/lib/letsencrypt
+      - ./acme-logs:/var/log/letsencrypt

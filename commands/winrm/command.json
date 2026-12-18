@@ -1,0 +1,10 @@
+{
+  "id": "winrm",
+  "label": "PowerShell (WinRM)",
+  "description": "Выполнить PowerShell-команду на Windows-сервере через WinRM",
+  "order": 12,
+  "menu": false,
+  "needsConfig": true,
+  "platforms": ["windows", "darwin", "linux"],
+  "serverPlatforms": ["windows"]
+}

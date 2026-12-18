@@ -1,0 +1,15 @@
+# Скопируйте в srvx.toml в папке проекта или запустите srvx init.
+server = "example.com"
+server_os = "linux"
+tailscale = false
+
+user = "deploy"
+port = 22
+ssh_key = "my_key"
+password_file = "password.txt"
+server_alive_interval = 15
+server_alive_count_max = 20
+
+rdp_user = ""
+auto_sudo = true
+lxqt_https_user = "desktop"

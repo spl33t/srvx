@@ -1,0 +1,22 @@
+{
+  "id": "lxqt",
+  "label": "Рабочий стол (LXQt)",
+  "aliases": [
+    "desktop",
+    "install-lxqt",
+    "install_lxqt",
+    "installlxqt"
+  ],
+  "description": "Установка и запуск LXQt/noVNC в браузере",
+  "order": 40,
+  "menu": true,
+  "needsConfig": true,
+  "platforms": [
+    "windows",
+    "darwin",
+    "linux"
+  ],
+  "serverPlatforms": [
+    "linux"
+  ]
+}

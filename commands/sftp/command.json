@@ -1,0 +1,15 @@
+{
+  "id": "sftp",
+  "label": "Файлы (SFTP)",
+  "aliases": [],
+  "description": "Графический SFTP через WinSCP или FileZilla",
+  "order": 30,
+  "menu": true,
+  "needsConfig": true,
+  "platforms": [
+    "windows",
+    "darwin",
+    "linux"
+  ],
+  "needsSSHUser": true
+}

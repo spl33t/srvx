@@ -1,0 +1,13 @@
+{
+  "id": "winscp",
+  "label": "Файлы (WinSCP)",
+  "aliases": [],
+  "description": "SFTP через WinSCP",
+  "order": 30,
+  "menu": false,
+  "needsConfig": true,
+  "platforms": [
+    "windows"
+  ],
+  "needsSSHUser": true
+}

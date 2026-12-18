@@ -1,0 +1,10 @@
+{
+  "id": "version",
+  "label": "Версия srvx",
+  "description": "Версия и сведения о сборке клиента",
+  "aliases": ["--version", "-v"],
+  "order": 900,
+  "menu": false,
+  "needsConfig": false,
+  "platforms": ["windows", "darwin", "linux"]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "sish",
+  "label": "Опубликовать локальное приложение (sish)",
+  "description": "Доверенный HTTPS по IP для локального dev-сервера через SSH",
+  "order": 45,
+  "menu": true,
+  "needsConfig": true,
+  "needsSSHUser": true,
+  "platforms": ["windows", "darwin", "linux"],
+  "serverPlatforms": ["linux"]
+}

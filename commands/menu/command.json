@@ -1,0 +1,16 @@
+{
+  "id": "menu",
+  "label": "Все действия (Меню)...",
+  "aliases": [],
+  "description": "Интерактивное меню доступных действий",
+  "order": 80,
+  "menu": false,
+  "default": true,
+  "needsConfig": false,
+  "optionalConfig": true,
+  "platforms": [
+    "windows",
+    "darwin",
+    "linux"
+  ]
+}
