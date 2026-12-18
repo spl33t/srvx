@@ -40,6 +40,7 @@ func TestInstallerScript(t *testing.T) {
 		{name: "missing plugins", distro: "debian", packages: "docker-ce\ndocker-ce-cli\ncontainerd.io\n", wantInstall: true},
 		{name: "existing repository", distro: "debian", wantInstall: true},
 		{name: "conflicting runtime", distro: "ubuntu", packages: "containerd\n", wantError: true},
+		{name: "unmanaged Docker", distro: "ubuntu", wantError: true},
 		{name: "unsupported OS", distro: "fedora", wantError: true},
 		{name: "package error", distro: "debian", failure: "apt", wantError: true, wantInstall: true},
 		{name: "daemon error", distro: "ubuntu", failure: "daemon", wantError: true, wantInstall: true},
@@ -100,7 +101,7 @@ if [[ "$SRVX_DOCKER_TEST_FAILURE" = compose && "$1" = compose ]]; then exit 45; 
 echo 'test version'
 `
 			write("docker.ready", docker)
-			if strings.Contains(tt.packages, "docker-ce-cli\n") {
+			if strings.Contains(tt.packages, "docker-ce-cli\n") || tt.name == "unmanaged Docker" {
 				write("bin/docker", docker)
 			}
 			write("bin/curl", `#!/bin/bash
@@ -118,7 +119,19 @@ exit 1
 			).Replace(installer)
 			write("install.sh", body)
 			cmd := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-c",
-				`export PATH="$SRVX_DOCKER_TEST_ROOT/bin:/usr/bin:/bin"; exec bash "$SRVX_DOCKER_TEST_ROOT/install.sh"`)
+				`
+# Keep the host's Docker and package managers out of the simulated server.
+# Only these harmless utilities may delegate to the host; administrative tools
+# are supplied by the fixture above.
+export PATH=/usr/bin:/bin
+for tool in bash grep cp install mktemp rm cat; do
+    tool_path=$(command -v "$tool") || exit 1
+    printf '#!/bin/bash\nexec %q "$@"\n' "$tool_path" > "$SRVX_DOCKER_TEST_ROOT/bin/$tool"
+    chmod +x "$SRVX_DOCKER_TEST_ROOT/bin/$tool"
+done
+export PATH="$SRVX_DOCKER_TEST_ROOT/bin"
+exec bash "$SRVX_DOCKER_TEST_ROOT/install.sh"
+`)
 			cmd.Env = append(os.Environ(), "SRVX_DOCKER_TEST_ROOT="+root, "SRVX_DOCKER_TEST_FAILURE="+tt.failure)
 			output, err := cmd.CombinedOutput()
 			trace, readErr := os.ReadFile(filepath.Join(dir, "trace"))
