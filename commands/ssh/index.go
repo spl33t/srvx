@@ -15,6 +15,7 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/platform"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
+	"github.com/spl33t/srvx/srvx-go/internal/terminal"
 )
 
 const Help = `srvx ssh
@@ -97,16 +98,14 @@ func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passw
 		prefix := ""
 		if !cfg.IsWindows() && cfg.Sudo && cfg.User != "root" {
 			fmt.Fprintln(a.Err, "[*] Проверяем доступ к sudo...")
-			check := "sudo -n -- true"
-			if p.Sudo != "" {
+			sudo, input := sudoCommand(p, true)
+			prefix = input
+			if prefix != "" {
 				fmt.Fprintln(a.Err, "[*] Для sudo используем сохранённый пароль.")
-				check = "sudo -S -k -p '' -- true"
-				prefix = p.Sudo + "\n"
 			} else {
 				fmt.Fprintln(a.Err, "[*] Сохранённый пароль sudo не задан. Проверяем вход без пароля (NOPASSWD).")
 			}
-			var diagnostics strings.Builder
-			err := Run(ctx, &diagnostics, cfg, auth, check, strings.NewReader(prefix), io.Discard)
+			err := Run(ctx, io.Discard, cfg, auth, sudo+" -- true", strings.NewReader(prefix), io.Discard)
 			if err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -119,10 +118,6 @@ func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passw
 				prefix = ""
 			} else {
 				fmt.Fprintln(a.Err, "[OK] sudo доступен. Открываем сессию root.")
-				sudo := "sudo -n"
-				if prefix != "" {
-					sudo = "sudo -S -k -p ''"
-				}
 				remote = sudo + " -i -- bash -c " + Quote("stty echo 2>/dev/null || true; exec bash -l")
 			}
 		} else if cfg.IsWindows() {
@@ -146,7 +141,7 @@ func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passw
 func withSessionInput(in *os.File, prefix string, run func(io.Reader) error) error {
 	var input io.Reader = in
 	if term.IsTerminal(int(in.Fd())) {
-		reader, err := terminalInput(in)
+		reader, err := terminal.Stream(in)
 		if err != nil {
 			return fmt.Errorf("подготовить ввод с терминала: %w", err)
 		}
@@ -205,15 +200,4 @@ func runShell(ctx context.Context, a *cli.IO, cfg project.Config, auth Auth, com
 		session.Stdin = input
 		return runSession(ctx, session, command)
 	})
-}
-
-func SFTP(ctx context.Context, cfg project.Config, errs io.Writer) (project.Config, string, error) {
-	if err := project.RequireSSH(cfg); err != nil {
-		return project.Config{}, "", err
-	}
-	if !KeyWorks(ctx, cfg, "exit", io.Discard) {
-		fmt.Fprintln(errs, "[*] Вход по ключу для SFTP недоступен. Клиент будет использовать пароль.")
-		cfg.Key = ""
-	}
-	return cfg, cfg.Passwords.SSH, nil
 }

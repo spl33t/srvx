@@ -31,7 +31,7 @@ func TestInstallerTransport(t *testing.T) {
 				withAuth: func(_ context.Context, _ project.Config, _ project.Passwords, run func(sshcmd.Auth) error) error {
 					return run(sshcmd.Auth{})
 				},
-				run: func(_ context.Context, _ io.Writer, _ project.Config, _ sshcmd.Auth, shell string, input io.Reader, output io.Writer, _ ...string) error {
+				run: func(_ context.Context, _ io.Writer, _ project.Config, _ sshcmd.Auth, shell string, input io.Reader, output io.Writer) error {
 					calls++
 					body, err := io.ReadAll(input)
 					if err != nil {

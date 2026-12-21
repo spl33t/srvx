@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -32,14 +31,17 @@ func syncSSHConfig(home string, cfg project.Config, alias, user string, key bool
 			return err
 		}
 		value := strings.TrimPrefix(string(old), "\uFEFF")
+		nl := defaultNewline
+		if i := strings.IndexByte(value, '\n'); i >= 0 {
+			nl = "\n"
+			if i > 0 && value[i-1] == '\r' {
+				nl = "\r\n"
+			}
+		}
 		for _, marker := range []string{"VPS-CONNECT", "SRVX"} {
 			suffix := " " + marker + " [" + alias + "]"
 			re := regexp.MustCompile(`(?ms)^# BEGIN` + regexp.QuoteMeta(suffix) + `\r?\n.*?^# END` + regexp.QuoteMeta(suffix) + `\r?\n?`)
 			value = re.ReplaceAllString(value, "")
-		}
-		nl := "\n"
-		if runtime.GOOS == "windows" || strings.Contains(value, "\r\n") {
-			nl = "\r\n"
 		}
 		if value = strings.TrimRight(value, "\r\n"); value != "" {
 			value += nl + nl

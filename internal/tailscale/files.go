@@ -2,59 +2,39 @@ package tailscale
 
 import (
 	"context"
+	"fmt"
 	"io"
-	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 )
 
-func WaitingFile(name string) ([]byte, func()) {
-	if runtime.GOOS != "linux" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, nil
-		}
-		path := filepath.Join(home, "Downloads", name)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, nil
-		}
-		return data, func() { _ = os.Remove(path) }
+const reportLimit = 256
+
+// WaitingFile leaves the source in place until the caller has saved the report.
+func WaitingFile(name string) ([]byte, func(), error) {
+	file, remove, err := openWaitingFile(name)
+	if err != nil || file == nil {
+		return nil, nil, err
 	}
-	path := "http://local-tailscaled.sock/localapi/v0/files/" + url.PathEscape(name)
-	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", "/var/run/tailscale/tailscaled.sock")
-	}}}
-	request, err := http.NewRequest(http.MethodGet, path, nil)
+	defer file.Close()
+	data, err := readReport(file)
 	if err != nil {
-		return nil, nil
+		return nil, nil, err
 	}
-	request.Header.Set("Sec-Tailscale", "localapi")
-	response, err := client.Do(request)
+	return data, remove, nil
+}
+
+func readReport(file io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(file, reportLimit+1))
 	if err != nil {
-		return nil, nil
+		return nil, fmt.Errorf("не удалось прочитать отчёт Taildrop")
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, nil
+	if len(data) > reportLimit {
+		return nil, fmt.Errorf("размер отчёта Taildrop превышает %d байт", reportLimit)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, 256))
-	if err != nil {
-		return nil, nil
-	}
-	return data, func() {
-		req, _ := http.NewRequest(http.MethodDelete, path, nil)
-		req.Header.Set("Sec-Tailscale", "localapi")
-		if response, err := client.Do(req); err == nil {
-			_ = response.Body.Close()
-		}
-	}
+	return data, nil
 }
 
 func Send(ctx context.Context, target string, files []string) error {

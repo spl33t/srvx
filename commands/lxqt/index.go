@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os/exec"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -29,7 +27,7 @@ func Index(ctx context.Context, call cli.Invocation) error {
 		return err
 	}
 	return openDesktop(ctx, a, cfg, desktopActions{
-		services: checkServices, port: checkPort, install: installDesktop, browser: openBrowser,
+		services: checkServices, port: checkPort, install: installDesktop, browser: platform.OpenBrowser,
 	}, forceInstall)
 }
 
@@ -85,16 +83,18 @@ func openDesktop(ctx context.Context, a *cli.IO, cfg project.Config, actions des
 		if err := actions.install(ctx, a, cfg); err != nil {
 			return err
 		}
-		fmt.Fprintln(a.Out, "[OK] Установка завершена. Открываем noVNC...")
+		fmt.Fprintln(a.Err, "[OK] Установка завершена.")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	address := "https://" + net.JoinHostPort(cfg.Server, "6080") + "/vnc.html"
 	fmt.Fprintf(a.Out, "URL: %s\nHTTPS login: %s\n", address, cfg.LXQtUser)
+	fmt.Fprintln(a.Err, "[*] Открываем noVNC в браузере...")
 	if err := actions.browser(address); err != nil {
 		return fmt.Errorf("не удалось открыть браузер; откройте %s вручную: %w", address, err)
 	}
+	fmt.Fprintln(a.Err, "[OK] Адрес передан браузеру.")
 	return nil
 }
 
@@ -111,16 +111,5 @@ func chooseAction(a *cli.IO) (string, error) {
 		default:
 			fmt.Fprintln(a.Err, "[!] Введите 1, 2 или 3.")
 		}
-	}
-}
-
-func openBrowser(address string) error {
-	switch runtime.GOOS {
-	case "windows":
-		return platform.Launch(exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", address))
-	case "darwin":
-		return platform.Launch(exec.Command("open", address))
-	default:
-		return platform.Launch(exec.Command("xdg-open", address))
 	}
 }

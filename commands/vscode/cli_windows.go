@@ -7,7 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/spl33t/srvx/srvx-go/internal/platform"
 )
+
+const defaultNewline = "\r\n"
+
+func findVSCode() (string, error) {
+	return platform.FindProgram("Code.exe", platform.ProgramFiles("Microsoft VS Code", "Code.exe")...)
+}
 
 func codeCLI(ctx context.Context, program string, args ...string) *exec.Cmd {
 	// The installed wrapper knows the active version's CLI path, including

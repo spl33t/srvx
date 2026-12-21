@@ -14,7 +14,6 @@ import (
 	installdocker "github.com/spl33t/srvx/srvx-go/commands/install-docker"
 	sshcmd "github.com/spl33t/srvx/srvx-go/commands/ssh"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
-	"github.com/spl33t/srvx/srvx-go/internal/platform"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
 
@@ -82,9 +81,10 @@ func install(ctx context.Context, a *cli.IO, cfg project.Config, o options) erro
 	if err != nil {
 		return err
 	}
-	name := "./.srvx-sish-" + platform.RandomID() + ".tar"
-	runner := "set -eu; payload=$(mktemp -d); trap 'rm -rf -- \"$payload\"' EXIT; tar -xf " + sshcmd.Quote(name) + " -C \"$payload\"; bash \"$payload/setup.sh\" \"$payload\""
-	shell, input, err := sshcmd.RootCommand(cfg, cfg.Passwords, "bash -c "+sshcmd.Quote(runner))
+	remote, err := sshcmd.NewInstaller(cfg, "sish", func(path string) string {
+		runner := "set -eu; payload=$(mktemp -d); trap 'rm -rf -- \"$payload\"' EXIT; tar -xf " + path + " -C \"$payload\"; bash \"$payload/setup.sh\" \"$payload\""
+		return "bash -c " + sshcmd.Quote(runner)
+	})
 	if err != nil {
 		return err
 	}
@@ -93,13 +93,7 @@ func install(ctx context.Context, a *cli.IO, cfg project.Config, o options) erro
 			return err
 		}
 		fmt.Fprintln(a.Err, "[*] Продолжаем развёртывание sish...")
-		defer sshcmd.Clean(a.Err, cfg, auth, "rm -f -- "+sshcmd.Quote(name))
-		fmt.Fprintln(a.Err, "[*] Передаём установщик sish по защищённому SSH-соединению...")
-		if err := sshcmd.Run(ctx, a.Err, cfg, auth, "umask 077; cat > "+sshcmd.Quote(name), bytes.NewReader(archive), io.Discard); err != nil {
-			return err
-		}
-		fmt.Fprintln(a.Err, "[*] Проверяем VPS и устанавливаем sish, TLS и автоматическое продление...")
-		return sshcmd.Run(ctx, a.Err, cfg, auth, shell, strings.NewReader(input), a.Err)
+		return remote.Execute(ctx, a.Err, auth, bytes.NewReader(archive), sshcmd.Run, sshcmd.Clean)
 	})
 	if err != nil {
 		return err

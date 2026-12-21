@@ -103,7 +103,7 @@ func TestDesktopWorkflow(t *testing.T) {
 			if tt.sshErr != nil && strings.Contains(out.String(), "не установлен (службы не найдены)") {
 				t.Error("SSH failure was reported as a missing installation")
 			}
-			if tt.installErr != nil && strings.Contains(out.String(), "[OK] Установка завершена") {
+			if tt.installErr != nil && strings.Contains(errs.String(), "[OK] Установка завершена") {
 				t.Error("failed installation reported success")
 			}
 		})

@@ -43,3 +43,33 @@ func TestVSCodeKeepsUserAndFolderSelection(t *testing.T) {
 		t.Fatalf("ssh config = %q (%v)", data, err)
 	}
 }
+
+func TestSSHConfigRetainsLineEndings(t *testing.T) {
+	for _, nl := range []string{"\r\n", "\n", ""} {
+		home := t.TempDir()
+		path := filepath.Join(home, ".ssh", "config")
+		want := nl
+		if nl == "" {
+			want = defaultNewline
+		} else {
+			if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			old := strings.Join([]string{"# BEGIN SRVX [test]", "old", "# END SRVX [test]", ""}, nl)
+			if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var first string
+		for range 2 {
+			if err := syncSSHConfig(home, project.Config{Server: "example.org", Port: 22}, "test", "dev", false); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || !strings.HasSuffix(string(data), want) || strings.ContainsAny(strings.ReplaceAll(string(data), want, ""), "\r\n") || (first != "" && string(data) != first) {
+				t.Fatalf("format %q: %q, %v", nl, data, err)
+			}
+			first = string(data)
+		}
+	}
+}

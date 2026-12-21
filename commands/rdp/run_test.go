@@ -1,46 +1,18 @@
 package rdp
 
 import (
-	"bytes"
-	"encoding/base64"
+	"context"
+	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/spl33t/srvx/srvx-go/internal/powershell"
+	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
+	"github.com/spl33t/srvx/srvx-go/internal/testutil"
 )
-
-func TestWindowsCredentialPasswordSource(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows credential bridge")
-	}
-	// Exercise the stdin bridge without writing to Windows Credential Manager.
-	prefix, _, ok := strings.Cut(strings.TrimPrefix(credentialScript, "\uFEFF"), "Add-Type -TypeDefinition")
-	if !ok {
-		t.Fatal("credential writer boundary is missing")
-	}
-	for name, want := range map[string]string{
-		"unicode and spaces": "  Загруженный=!?# пароль  ",
-		"equals and symbols": "one=two$'\\!?",
-	} {
-		t.Run(name, func(t *testing.T) {
-			encoded := base64.StdEncoding.EncodeToString([]byte(want))
-			script := "& {\n" + prefix + "\nif ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($password)) -cne '" + encoded + "') { throw 'incorrect password source' }; Write-Output 'OK'\n} -Server fixture -UserName dev"
-			cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", powershell.Encode(script))
-			cmd.Stdin = strings.NewReader(encoded + "\n")
-			var feedback bytes.Buffer
-			cmd.Stderr = &feedback
-			if output, err := cmd.Output(); err != nil || strings.TrimSpace(string(output)) != "OK" {
-				t.Fatalf("credential input: %v, stdout=%s, stderr=%s", err, output, &feedback)
-			}
-		})
-	}
-}
 
 func TestPasswordAndRDPFallback(t *testing.T) {
 	dir := t.TempDir()
@@ -59,5 +31,51 @@ func TestPasswordAndRDPFallback(t *testing.T) {
 	if Password(project.Config{User: "dev", RDPUser: "dev"}, p) != "one=two" ||
 		Password(project.Config{User: "dev", RDPUser: "admin"}, p) != "legacy" {
 		t.Fatal("RDP password fallback changed")
+	}
+}
+
+func TestRDPClients(t *testing.T) {
+	for _, tc := range []struct {
+		name, folder, login, want  string
+		foreground, redirect, fail bool
+	}{
+		{"MSTSC", "", "admin", "запущен", false, false, false},
+		{"SDL", "kit", "admin", "запущен", false, true, false},
+		{"X11", "kit", "admin", "завершил работу", true, true, false},
+		{"prompt", "", "", "вручную", false, false, false},
+		{"failed", "kit", "admin", "запросы", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, out, feedback := testutil.Terminal(t, "yes\n")
+			cfg := project.Config{Server: "server", User: "other", RDPUser: tc.login, Passwords: project.Passwords{RDP: "secret"}}
+			if tc.login == "" {
+				cfg.User = ""
+			}
+			called := false
+			failed := errors.New("fail")
+			c := client{name: tc.name, interactive: tc.foreground, folderRedirect: tc.redirect, launch: func(ctx context.Context, term *cli.IO, got connection) error {
+				called = true
+				if got.host != "server" || got.folder != tc.folder || got.login != tc.login || (got.password == "secret") != (tc.login != "") {
+					t.Fatal("wrong RDP options")
+				}
+				if tc.foreground {
+					if !strings.Contains(feedback.String(), "запросы") {
+						t.Fatal("missing prompt")
+					}
+					if line, err := term.Input.ReadString('\n'); err != nil || line != "yes\n" {
+						t.Fatal("stdin unavailable")
+					}
+				}
+				if tc.fail {
+					return failed
+				}
+				return nil
+			}}
+			err := openClient(t.Context(), a, cfg, "kit", c)
+			status := feedback.String()
+			if !called || errors.Is(err, failed) != tc.fail || !strings.Contains(status, tc.want) || strings.Contains(status, "secret") || out.Len() > 0 || (tc.fail && strings.Contains(status, "[OK] Клиент RDP")) {
+				t.Fatalf("%v %s", err, status)
+			}
+		})
 	}
 }

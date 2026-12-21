@@ -156,3 +156,44 @@ func TestActionReportsCancellation(t *testing.T) {
 		t.Fatalf("cancellation reported as success: %v %s", err, feedback.String())
 	}
 }
+
+func TestFindProgramAndOptionalInstall(t *testing.T) {
+	for _, tc := range []struct {
+		name                                    string
+		available, canInstall, decline, missing bool
+		calls                                   string
+		success                                 bool
+	}{
+		{"present", true, true, false, false, "f", true},
+		{"unavailable", false, false, false, false, "f", false},
+		{"declined", false, true, true, false, "fi", false},
+		{"installed", false, true, false, false, "fif", true},
+		{"still missing", false, true, false, true, "fif", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, out, feedback := feedbackConsole(t)
+			var calls string
+			find := func() (string, error) {
+				calls += "f"
+				if tc.available || (calls == "fif" && !tc.missing) {
+					return "program", nil
+				}
+				return "", os.ErrNotExist
+			}
+			var install func() error
+			if tc.canInstall {
+				install = func() error {
+					calls += "i"
+					if tc.decline {
+						return context.Canceled
+					}
+					return nil
+				}
+			}
+			got, err := a.findProgram(t.Context(), "editor", find, install)
+			if (err == nil) != tc.success || (got != "") != tc.success || calls != tc.calls || out.Len() != 0 || strings.Contains(feedback.String(), "[OK]") != tc.success {
+				t.Fatalf("%q %v %s %s", got, err, calls, feedback)
+			}
+		})
+	}
+}

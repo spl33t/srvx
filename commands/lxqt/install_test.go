@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -138,10 +137,7 @@ func TestInstallerTransportAndFailureHandling(t *testing.T) {
 				withAuth: func(ctx context.Context, cfg project.Config, p project.Passwords, run func(sshcmd.Auth) error) error {
 					return run(sshcmd.Auth{})
 				},
-				run: func(ctx context.Context, errs io.Writer, cfg project.Config, auth sshcmd.Auth, shell string, in io.Reader, stdout io.Writer, flags ...string) error {
-					if !slices.Contains(flags, "-T") || !slices.Contains(flags, "StrictHostKeyChecking=accept-new") {
-						t.Fatalf("missing SSH flags: %v", flags)
-					}
+				run: func(ctx context.Context, errs io.Writer, cfg project.Config, auth sshcmd.Auth, shell string, in io.Reader, stdout io.Writer) error {
 					input, err := io.ReadAll(in)
 					if err != nil {
 						t.Fatal(err)
@@ -150,7 +146,7 @@ func TestInstallerTransportAndFailureHandling(t *testing.T) {
 						steps = append(steps, "upload")
 						uploads++
 						name := strings.TrimPrefix(shell, "umask 077; cat > ")
-						if !strings.HasPrefix(name, "./.srvx-lxqt-") || remote != "" && remote != name {
+						if !strings.HasPrefix(name, "'./.srvx-lxqt-") || !strings.HasSuffix(name, "'") || remote != "" && remote != name {
 							t.Fatalf("unexpected remote path: %q", name)
 						}
 						remote, authenticated = name, auth
@@ -192,8 +188,8 @@ func TestInstallerTransportAndFailureHandling(t *testing.T) {
 			if cli.ExitCode(err) != tt.wantCode || strings.Join(steps, ",") != tt.wantSteps {
 				t.Fatalf("error = %v, actions = %v; want code %d, actions %s", err, steps, tt.wantCode, tt.wantSteps)
 			}
-			if (err == nil) != strings.Contains(out.String(), "[OK]") {
-				t.Fatalf("incorrect installation result: %v, %s", err, out)
+			if (err == nil) != strings.Contains(errs.String(), "[OK]") {
+				t.Fatalf("incorrect installation result: %v, %s", err, errs)
 			}
 			for _, secret := range []string{"Vnc12!?9", "SecureHTTPS12!?", "ssh-only", "sudo-only"} {
 				if strings.Contains(out.String()+errs.String(), secret) {

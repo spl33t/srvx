@@ -21,14 +21,6 @@ func FindProgram(name string, paths ...string) (string, error) {
 	return "", fmt.Errorf("не найден %s", name)
 }
 
-func ProgramFiles(appName, name string) []string {
-	return []string{
-		filepath.Join(os.Getenv("ProgramFiles"), appName, name),
-		filepath.Join(os.Getenv("ProgramFiles(x86)"), appName, name),
-		filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", appName, name),
-	}
-}
-
 func Launch(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err

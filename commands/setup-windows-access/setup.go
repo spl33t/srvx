@@ -17,7 +17,7 @@ import (
 //go:embed files/setup.ps1
 var setupScript []byte
 
-func SetupWinRM(ctx context.Context, a *cli.IO, cfg project.Config, mode string) (string, error) {
+func setupWinRM(ctx context.Context, a *cli.IO, cfg project.Config, mode string) (string, error) {
 	client, login, err := winrmcmd.Connect(ctx, a, cfg)
 	if err != nil {
 		return "", err

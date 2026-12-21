@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spl33t/srvx/srvx-go/internal/project"
@@ -36,11 +37,11 @@ func TestSetupReportUpdatesUserWithoutReplacingLoadedCredentials(t *testing.T) {
 	for _, existing := range []string{"", "manual-user"} {
 		cfg, marker := reportProject(t, existing)
 		removed := false
-		err := importReport(&cfg, io.Discard, func(name string) ([]byte, func()) {
+		err := importReport(&cfg, io.Discard, func(name string) ([]byte, func(), error) {
 			if name != "srvx-ssh-user-"+testReportToken+".txt" {
 				t.Fatal("report identity changed")
 			}
-			return []byte("setup-user\r\n"), func() { removed = true }
+			return []byte("setup-user\r\n"), func() { removed = true }, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -68,9 +69,9 @@ func TestSetupReportIgnoresMismatchedMarker(t *testing.T) {
 		if err := os.WriteFile(marker, []byte(markerBody), 0600); err != nil {
 			t.Fatal(err)
 		}
-		err := importReport(&cfg, io.Discard, func(string) ([]byte, func()) {
+		err := importReport(&cfg, io.Discard, func(string) ([]byte, func(), error) {
 			t.Fatal("a mismatched marker must not read Taildrop files")
-			return nil, nil
+			return nil, nil, nil
 		})
 		if err != nil || cfg.User != "" {
 			t.Fatalf("mismatched marker changed project: %v", err)
@@ -82,7 +83,7 @@ func TestSetupReportRejectsInvalidUserAndChangedServer(t *testing.T) {
 	for _, changeServer := range []bool{false, true} {
 		cfg, marker := reportProject(t, "")
 		removed := false
-		err := importReport(&cfg, io.Discard, func(string) ([]byte, func()) {
+		err := importReport(&cfg, io.Discard, func(string) ([]byte, func(), error) {
 			user := "invalid user & command"
 			if changeServer {
 				user = "setup-user"
@@ -91,7 +92,7 @@ func TestSetupReportRejectsInvalidUserAndChangedServer(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			return []byte(user), func() { removed = true }
+			return []byte(user), func() { removed = true }, nil
 		})
 		if err != nil || removed || cfg.User != "" {
 			t.Fatalf("invalid or stale report was accepted: %v", err)
@@ -103,5 +104,17 @@ func TestSetupReportRejectsInvalidUserAndChangedServer(t *testing.T) {
 		if err != nil || stored.User != "" {
 			t.Fatalf("invalid or stale report changed saved user: %v", err)
 		}
+	}
+}
+
+func TestUnreadableReportLeavesProjectAndMarkerIntact(t *testing.T) {
+	cfg, marker := reportProject(t, "")
+	var feedback strings.Builder
+	err := importReport(&cfg, &feedback, func(string) ([]byte, func(), error) {
+		return []byte("valid-prefix"), func() { t.Fatal("report removed") }, errors.New("больше 256 байт")
+	})
+	stored, readErr := project.Read(cfg.Dir)
+	if err != nil || readErr != nil || stored.User != "" || cfg.User != "" || readMarker(cfg) != testReportToken || !strings.Contains(feedback.String(), "256") || strings.Contains(feedback.String(), testReportToken) {
+		t.Fatalf("rejected report %s: %v %v %s", marker, err, readErr, &feedback)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -17,13 +16,6 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/platform"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
-
-func findVSCode() (string, error) {
-	if runtime.GOOS == "windows" {
-		return platform.FindProgram("Code.exe", platform.ProgramFiles("Microsoft VS Code", "Code.exe")...)
-	}
-	return platform.FindProgram("code", "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code")
-}
 
 const Help = "srvx vscode [REMOTE_PATH]\nsrvx vscode --update"
 
@@ -41,18 +33,10 @@ func Index(ctx context.Context, call cli.Invocation) error {
 	if len(args) > 1 {
 		return errors.New("vscode принимает один путь или --update")
 	}
-	fmt.Fprintln(a.Err, "[*] Ищем VS Code...")
-	program, err := findVSCode()
-	if err != nil && runtime.GOOS == "windows" {
-		if err := a.InstallWithWinget(ctx, "VS Code", "Microsoft.VisualStudioCode"); err != nil {
-			return err
-		}
-		program, err = findVSCode()
-	}
+	program, err := a.FindProgram(ctx, "VS Code", findVSCode)
 	if err != nil {
-		return fmt.Errorf("установите VS Code и сделайте CLI code доступным: %w", err)
+		return err
 	}
-	fmt.Fprintf(a.Err, "[OK] VS Code найден: %s\n", program)
 	if err := ensureRemoteSSH(ctx, a, program, update); err != nil {
 		return err
 	}

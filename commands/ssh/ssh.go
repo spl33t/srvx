@@ -70,7 +70,7 @@ func runSession(ctx context.Context, session *ssh.Session, command string) error
 	return Result(err)
 }
 
-func Run(ctx context.Context, errs io.Writer, cfg project.Config, auth Auth, shell string, input io.Reader, stdout io.Writer, flags ...string) error {
+func Run(ctx context.Context, errs io.Writer, cfg project.Config, auth Auth, shell string, input io.Reader, stdout io.Writer) error {
 	client, err := clientFor(auth)
 	if err != nil {
 		return err
@@ -184,34 +184,48 @@ func RootCommand(cfg project.Config, p project.Passwords, command string) (strin
 	if !cfg.Sudo {
 		return "", "", errors.New("команда требует root или auto_sudo=true")
 	}
-	if p.Sudo != "" {
-		return "sudo -S -p '' -- " + command, p.Sudo + "\n", nil
-	}
-	return "sudo -n -- " + command, "", nil
+	sudo, prefix := sudoCommand(p, false)
+	return sudo + " -- " + command, prefix, nil
 }
+
+// Interactive login needs a fresh password check even after the initial probe.
+func sudoCommand(p project.Passwords, fresh bool) (string, string) {
+	if p.Sudo == "" {
+		return "sudo -n", ""
+	}
+	flags := "-S"
+	if fresh {
+		flags += " -k"
+	}
+	return "sudo " + flags + " -p ''", p.Sudo + "\n"
+}
+
 func KeyWorks(ctx context.Context, cfg project.Config, command string, stdout io.Writer) bool {
 	return ProbeKey(ctx, cfg, command, stdout) == nil
 }
 func ProbeKey(ctx context.Context, cfg project.Config, command string, stdout io.Writer) error {
-	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	client, err := connect(probe, cfg, project.Passwords{}, false, true)
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-	return Run(probe, io.Discard, cfg, Auth{client: client}, command, nil, stdout)
+	return probeSSH(ctx, cfg, command, stdout, true)
 }
+
 func Probe(ctx context.Context, cfg project.Config, command string, stdout io.Writer) error {
+	return probeSSH(ctx, cfg, command, stdout, false)
+}
+
+func probeSSH(ctx context.Context, cfg project.Config, command string, stdout io.Writer, keyOnly bool) error {
 	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	client, err := connect(probe, cfg, cfg.Passwords, false, false)
+	passwords := cfg.Passwords
+	if keyOnly {
+		passwords = project.Passwords{}
+	}
+	client, err := connect(probe, cfg, passwords, false, keyOnly)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
 	return Run(probe, io.Discard, cfg, Auth{client: client}, command, nil, stdout)
 }
+
 func Banner(ctx context.Context, cfg project.Config) (string, error) {
 	client, err := platform.DialTCP(ctx, cfg.Server, cfg.Port, 2500*time.Millisecond)
 	if err != nil {

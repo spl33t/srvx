@@ -7,17 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
-	"github.com/spl33t/srvx/srvx-go/internal/platform"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 	"golang.org/x/term"
 )
@@ -26,17 +22,6 @@ type Peer struct {
 	HostName, DNSName, OS string
 	TailscaleIPs          []string
 	Online                bool
-}
-
-func Program() (string, error) {
-	switch runtime.GOOS {
-	case "windows":
-		return platform.FindProgram("tailscale.exe", filepath.Join(os.Getenv("ProgramFiles"), "Tailscale", "tailscale.exe"))
-	case "darwin":
-		return platform.FindProgram("tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
-	default:
-		return platform.FindProgram("tailscale")
-	}
 }
 
 func peers(ctx context.Context) ([]Peer, error) {

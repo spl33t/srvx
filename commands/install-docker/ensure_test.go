@@ -44,7 +44,7 @@ func TestEnsureDocker(t *testing.T) {
 					steps = append(steps, "auth")
 					return run(sshcmd.Auth{})
 				},
-				run: func(runCtx context.Context, _ io.Writer, _ project.Config, _ sshcmd.Auth, shell string, input io.Reader, output io.Writer, _ ...string) error {
+				run: func(runCtx context.Context, _ io.Writer, _ project.Config, _ sshcmd.Auth, shell string, input io.Reader, output io.Writer) error {
 					step := "install"
 					if len(steps) == 0 {
 						step = "check"

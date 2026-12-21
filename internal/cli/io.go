@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/spl33t/srvx/srvx-go/internal/terminal"
 	"golang.org/x/term"
 )
 
@@ -21,6 +22,7 @@ type IO struct {
 	Input            *bufio.Reader
 	Out, Err         io.Writer
 	feedbackMu       sync.Mutex
+	actionCtx        context.Context
 	paused           int
 	sequence, active uint64
 	status           string
@@ -81,6 +83,8 @@ func (a *IO) action(ctx context.Context, label string, interval time.Duration, r
 	a.sequence++
 	id, previous := a.sequence, a.active
 	previousStatus := a.status
+	previousCtx := a.actionCtx
+	a.actionCtx = ctx
 	a.active = id
 	a.status = ""
 	fmt.Fprintf(a.Err, "[*] %s: запускаем команду...\n", label)
@@ -116,6 +120,7 @@ func (a *IO) action(ctx context.Context, label string, interval time.Duration, r
 		a.feedbackMu.Lock()
 		a.active = previous
 		a.status = previousStatus
+		a.actionCtx = previousCtx
 		a.feedbackMu.Unlock()
 	}()
 	err := run()
@@ -180,7 +185,16 @@ func (a *IO) prompt(label, fallback, hint string) (string, error) {
 		fmt.Fprintf(a.Err, " [%s]", hint)
 	}
 	fmt.Fprint(a.Err, ": ")
-	value, err := a.Input.ReadString('\n')
+	a.feedbackMu.Lock()
+	ctx := a.actionCtx
+	a.feedbackMu.Unlock()
+	var value string
+	var err error
+	if ctx != nil && ctx.Done() != nil && term.IsTerminal(int(a.In.Fd())) {
+		value, err = terminal.ReadLine(ctx, a.In)
+	} else {
+		value, err = a.Input.ReadString('\n')
+	}
 	if err != nil && !(err == io.EOF && value != "") {
 		return "", err
 	}
@@ -210,17 +224,38 @@ func (a *IO) Execute(ctx context.Context, program string, args ...string) error 
 	resume := a.PauseFeedback()
 	defer resume()
 	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = a.In, a.Out, a.Err
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = a.In, a.Err, a.Err
 	return cmd.Run()
 }
 
-func (a *IO) InstallWithWinget(ctx context.Context, name, id string) error {
-	approved, err := a.Confirm("Установить "+name+" через winget?", false)
+// FindProgram performs at most one installation and always checks the result.
+func (a *IO) FindProgram(ctx context.Context, name string, find func() (string, error)) (string, error) {
+	return a.findProgram(ctx, name, find, a.installer(ctx, name))
+}
+
+func (a *IO) findProgram(ctx context.Context, name string, find func() (string, error), install func() error) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(a.Err, "[*] Ищем %s...\n", name)
+	program, err := find()
+	if err != nil && install != nil {
+		fmt.Fprintf(a.Err, "[!] %s не найден. Можно установить его сейчас.\n", name)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if err := install(); err != nil {
+			return "", err
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(a.Err, "[*] Повторно ищем %s после установки...\n", name)
+		program, err = find()
+	}
 	if err != nil {
-		return err
+		return "", fmt.Errorf("установите %s и проверьте PATH: %w", name, err)
 	}
-	if !approved {
-		return fmt.Errorf("%s не установлен", name)
-	}
-	return a.Execute(ctx, "winget", "install", "--id", id, "-e", "--accept-package-agreements", "--accept-source-agreements")
+	fmt.Fprintf(a.Err, "[OK] Найден %s (%s).\n", name, program)
+	return program, nil
 }

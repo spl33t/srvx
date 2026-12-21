@@ -352,6 +352,9 @@ func TestNativeProbeUsesStoredCredentialsAndNeverPrompts(t *testing.T) {
 		t.Fatal("probe did not reuse authentication")
 	}
 	f.cfg.Key = ""
+	if err := ProbeKey(ctx, f.cfg, "first", io.Discard); err == nil || f.passwords.Load() != 1 {
+		t.Fatal("key-only probe fell back to the loaded password")
+	}
 	f.cfg.PasswordFile = ""
 	f.cfg.Passwords = project.Passwords{}
 	if err := Probe(ctx, f.cfg, "first", io.Discard); !errors.Is(err, ErrNoCredentials) {

@@ -5,12 +5,10 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	sshcmd "github.com/spl33t/srvx/srvx-go/commands/ssh"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
-	"github.com/spl33t/srvx/srvx-go/internal/platform"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
 
@@ -38,8 +36,8 @@ func Index(ctx context.Context, call cli.Invocation) error {
 
 type actions struct {
 	withAuth func(context.Context, project.Config, project.Passwords, func(sshcmd.Auth) error) error
-	run      func(context.Context, io.Writer, project.Config, sshcmd.Auth, string, io.Reader, io.Writer, ...string) error
-	clean    func(io.Writer, project.Config, sshcmd.Auth, string)
+	run      sshcmd.RunCommand
+	clean    sshcmd.CleanCommand
 }
 
 func install(ctx context.Context, a *cli.IO, cfg project.Config, ops actions) error {
@@ -52,33 +50,14 @@ func install(ctx context.Context, a *cli.IO, cfg project.Config, ops actions) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	name := "./.srvx-docker-" + platform.RandomID()
-	shell, input, err := sshcmd.RootCommand(cfg, cfg.Passwords, "bash "+sshcmd.Quote(name))
+	remote, err := sshcmd.NewInstaller(cfg, "Docker", nil)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(a.Err, "[*] Устанавливаем Docker Engine, Compose и Buildx на %s...\n", cfg.Server)
 	err = ops.withAuth(ctx, cfg, cfg.Passwords, func(auth sshcmd.Auth) error {
-		defer ops.clean(a.Err, cfg, auth, "rm -f -- "+sshcmd.Quote(name))
-		fmt.Fprintln(a.Err, "[*] Передаём установщик Docker по SSH...")
 		body := strings.ReplaceAll(installer, "\r\n", "\n")
-		if err := ops.run(ctx, a.Err, cfg, auth, "umask 077; cat > "+sshcmd.Quote(name), strings.NewReader(body), io.Discard); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return fmt.Errorf("не удалось передать установщик Docker: %w", err)
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		fmt.Fprintln(a.Err, "[*] Проверяем сервер, устанавливаем пакеты и запускаем Docker...")
-		if err := ops.run(ctx, a.Err, cfg, auth, shell, strings.NewReader(input), a.Err); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return fmt.Errorf("установка Docker завершилась с ошибкой: %w", err)
-		}
-		return nil
+		return remote.Execute(ctx, a.Err, auth, strings.NewReader(body), ops.run, ops.clean)
 	})
 	if err != nil {
 		return err

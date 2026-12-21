@@ -97,7 +97,7 @@ func ImportReport(cfg *project.Config, errs io.Writer) error {
 	return importReport(cfg, errs, tailscale.WaitingFile)
 }
 
-func importReport(cfg *project.Config, errs io.Writer, waitingFile func(string) ([]byte, func())) error {
+func importReport(cfg *project.Config, errs io.Writer, waitingFile func(string) ([]byte, func(), error)) error {
 	if !cfg.IsWindows() {
 		return nil
 	}
@@ -106,12 +106,17 @@ func importReport(cfg *project.Config, errs io.Writer, waitingFile func(string) 
 		return nil
 	}
 	name := "srvx-ssh-user-" + token + ".txt"
-	data, remove := waitingFile(name)
+	data, remove, err := waitingFile(name)
+	if err != nil {
+		fmt.Fprintf(errs, "[!] Логин из отчёта не сохранён. %v. Повторим проверку позже.\n", err)
+		return nil
+	}
 	if data == nil {
 		return nil
 	}
 	user := strings.TrimSpace(string(data))
 	if !project.ValidSSHSetupUser(user) {
+		fmt.Fprintln(errs, "[!] Отчёт Taildrop содержит недопустимый логин. Настройки не изменены.")
 		return nil
 	}
 	return project.WithLock(cfg.Dir, func() error {
