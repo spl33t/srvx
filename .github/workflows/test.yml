@@ -39,7 +39,7 @@ jobs:
       - name: Generate the command registry and run all tests
         run: go run ./tools/build test
 
-      - name: Repeat interactive SSH, Ctrl+C and terminal handoff
+      - name: Repeat interactive SSH, region wizard, Ctrl+C and terminal handoff
         env:
           CGO_ENABLED: '0'
-        run: go test -v -count=3 -run '^TestNativeTTYConsole$' ./commands/ssh
+        run: go test -v -count=3 -run '^(TestNativeTTYConsole|TestRegionConsole)$' ./commands/ssh ./commands/windows-region

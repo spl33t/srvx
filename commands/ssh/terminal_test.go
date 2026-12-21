@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	pty "github.com/aymanbagabas/go-pty"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
+	"github.com/spl33t/srvx/srvx-go/internal/testutil"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 )
@@ -20,66 +20,12 @@ import (
 // Run the same SSH client and loopback server under a real controlling terminal
 // on all three platforms. The stdin provided by go test is normally a pipe.
 func TestNativeTTYConsole(t *testing.T) {
-	if os.Getenv("SRVX_TEST_TTY_CHILD") == "1" {
-		testTerminalSession(t)
-		return
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	console, err := pty.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := console.Command(exe, "-test.run=^TestNativeTTYConsole$", "-test.timeout=15s")
-	cmd.Env = append(os.Environ(), "SRVX_TEST_TTY_CHILD=1")
-	if err := cmd.Start(); err != nil {
-		_ = console.Close()
-		t.Fatal(err)
-	}
-	timeout := time.AfterFunc(25*time.Second, func() { _ = cmd.Process.Kill() })
-	defer timeout.Stop()
-
-	// Keep draining output while the child runs and while ConPTY shuts down.
-	done := make(chan struct{})
-	var output bytes.Buffer
-	steps := []struct{ prompt, keys string }{
-		{"SHELL_READY", "a\x03z"},
-		{"EXEC_READY", "command\r"},
-		{"INTERRUPT_READY", "\x03"},
-		{"LOCAL_READY", "local\r"},
-	}
-	go func() {
-		defer close(done)
-		buf := make([]byte, 4096)
-		for {
-			n, err := console.Read(buf)
-			output.Write(buf[:n])
-			if len(steps) > 0 && bytes.Contains(output.Bytes(), []byte(steps[0].prompt)) {
-				// Leave an idle read pending before typing. The old Darwin
-				// reader failed with EAGAIN before the first key arrived.
-				time.Sleep(100 * time.Millisecond)
-				for _, key := range steps[0].keys {
-					if _, err := io.WriteString(console, string(key)); err != nil {
-						fmt.Fprintln(&output, err)
-						return
-					}
-					time.Sleep(10 * time.Millisecond)
-				}
-				steps = steps[1:]
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	err = cmd.Wait()
-	_ = console.Close()
-	<-done
-	if err != nil || len(steps) != 0 {
-		t.Fatalf("SSH terminal: %v, %d prompts missing\n%s", err, len(steps), &output)
-	}
+	testutil.RunPTY(t, testTerminalSession, []testutil.Exchange{
+		{Prompt: "SHELL_READY", Keys: "a\x03z"},
+		{Prompt: "EXEC_READY", Keys: "command\r"},
+		{Prompt: "INTERRUPT_READY", Keys: "\x03"},
+		{Prompt: "LOCAL_READY", Keys: "local\r"},
+	})
 }
 
 func testTerminalSession(t *testing.T) {
