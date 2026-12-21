@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
+	"github.com/spl33t/srvx/srvx-go/internal/targets"
 	"github.com/spl33t/srvx/srvx-go/internal/version"
 )
 
@@ -48,7 +49,11 @@ func dispatch(mode string) error {
 	}
 	switch mode {
 	case "build":
-		return build(runtime.GOOS, runtime.GOARCH, tag)
+		target, err := targets.For(runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			return err
+		}
+		return build(target, tag)
 	case "release", "package":
 		return release(tag, mode == "package")
 	default:
@@ -73,13 +78,6 @@ func runTool(label string, cmd *exec.Cmd) error {
 	return cli.New(os.Stdin, os.Stdout, os.Stderr).Action(context.Background(), label, cmd.Run)
 }
 
-func binary(osName string) string {
-	if osName == "windows" {
-		return "srvx.exe"
-	}
-	return "srvx"
-}
-
 func gitOutput(args ...string) string {
 	data, err := exec.Command("git", args...).Output()
 	if err != nil {
@@ -102,7 +100,7 @@ func releaseTag() (string, error) {
 	return tag, nil
 }
 
-func build(osName, arch, tag string) error {
+func build(target targets.Target, tag string) error {
 	commit := gitOutput("rev-parse", "--short=12", "HEAD")
 	if commit == "" {
 		commit = "unknown"
@@ -114,21 +112,19 @@ func build(osName, arch, tag string) error {
 		"-X=" + version.Module + "/internal/version.BuiltAt=" + builtAt,
 		"-X=" + version.Module + "/internal/version.Stamp=" + version.StampValue(tag, commit, builtAt),
 	}
-	path := filepath.Join("dist", osName+"-"+arch, binary(osName))
-	cmd := goCommand(osName, arch, "build", "-trimpath", "-ldflags", strings.Join(flags, " "), "-o", path, ".")
+	path := filepath.Join("dist", target.Directory(), target.Binary)
+	cmd := goCommand(target.OS, target.Arch, "build", "-trimpath", "-ldflags", strings.Join(flags, " "), "-o", path, ".")
 	return runTool(fmt.Sprintf("Сборка %s (%s)", path, tag), cmd)
 }
 
-func pack(osName, arch string) (string, error) {
-	base := "srvx-" + osName + "-" + arch
+func pack(target targets.Target) (string, error) {
+	name := target.Archive()
 	files := []struct{ path, name string }{
-		{filepath.Join("dist", osName+"-"+arch, binary(osName)), binary(osName)},
+		{filepath.Join("dist", target.Directory(), target.Binary), target.Binary},
 		{"README.md", "README.md"},
 	}
 	var buf bytes.Buffer
-	var name string
-	if osName == "windows" {
-		name = base + ".zip"
+	if target.Format == targets.ZIP {
 		z := zip.NewWriter(&buf)
 		for _, file := range files {
 			data, err := os.ReadFile(file.path)
@@ -147,7 +143,6 @@ func pack(osName, arch string) (string, error) {
 			return "", err
 		}
 	} else {
-		name = base + ".tar.gz"
 		gz := gzip.NewWriter(&buf)
 		t := tar.NewWriter(gz)
 		for _, file := range files {
@@ -156,7 +151,7 @@ func pack(osName, arch string) (string, error) {
 				return "", err
 			}
 			mode := int64(0644)
-			if file.name == binary(osName) {
+			if file.name == target.Binary {
 				mode = 0755
 			}
 			if err := t.WriteHeader(&tar.Header{Name: file.name, Size: int64(len(data)), Mode: mode}); err != nil {

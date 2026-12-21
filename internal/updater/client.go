@@ -123,17 +123,6 @@ func readLimited(reader io.Reader, limit int64) ([]byte, error) {
 	return data, err
 }
 
-func assetName(osName, arch string) (string, error) {
-	if (osName != "windows" && osName != "linux" && osName != "darwin") || (arch != "amd64" && arch != "arm64") {
-		return "", fmt.Errorf("обновление для %s/%s не поддерживается", osName, arch)
-	}
-	ext := ".tar.gz"
-	if osName == "windows" {
-		ext = ".zip"
-	}
-	return "srvx-" + osName + "-" + arch + ext, nil
-}
-
 func (r Release) asset(name string) error {
 	found := 0
 	for _, asset := range r.Assets {

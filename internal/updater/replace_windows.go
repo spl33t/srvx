@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/spl33t/srvx/srvx-go/internal/platform"
 	"golang.org/x/sys/windows"
@@ -64,4 +65,23 @@ func replace(target, stage string, feedback io.Writer) error {
 
 func retryableCleanup(err error) bool {
 	return errors.Is(err, os.ErrPermission) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED)
+}
+
+func samePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
+
+func CleanupPending(target string) error {
+	entries, err := os.ReadDir(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".srvx-go-old-") || !strings.HasSuffix(entry.Name(), ".exe.json") || entry.IsDir() {
+			continue
+		}
+		marker := filepath.Join(filepath.Dir(target), entry.Name())
+		if _, err := cleanupOnce(marker, target); err != nil {
+			return fmt.Errorf("очистка временной копии обновления: %w", err)
+		}
+	}
+	return nil
 }

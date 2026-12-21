@@ -5,6 +5,7 @@ package updater
 import (
 	"io"
 	"os"
+	"path/filepath"
 )
 
 func replace(target, stage string, _ io.Writer) error {
@@ -16,3 +17,7 @@ func replace(target, stage string, _ io.Writer) error {
 func retryableCleanup(error) bool { return false }
 
 func recordInstalledVersion(string, string, io.Writer) {}
+
+func samePath(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
+
+func CleanupPending(string) error { return nil }

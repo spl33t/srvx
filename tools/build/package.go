@@ -10,24 +10,29 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/spl33t/srvx/srvx-go/internal/targets"
 	"github.com/spl33t/srvx/srvx-go/internal/version"
 )
 
 // The portable release doesn't require CMake. Native packaging uses the exact
 // same binaries in the installers and in the archives consumed by srvx update.
 func release(tag string, installers bool) error {
-	systems := []string{"windows", "darwin", "linux"}
+	systems := targets.Systems()
 	if installers {
 		systems = []string{runtime.GOOS}
 	}
 	var files []string
 	for _, system := range systems {
-		for _, arch := range []string{"amd64", "arm64"} {
-			if err := build(system, arch, tag); err != nil {
+		for _, arch := range targets.Architectures() {
+			target, err := targets.For(system, arch)
+			if err != nil {
+				return err
+			}
+			if err := build(target, tag); err != nil {
 				return err
 			}
 			fmt.Fprintf(os.Stderr, "[*] Создаём архив %s/%s...\n", system, arch)
-			name, err := pack(system, arch)
+			name, err := pack(target)
 			if err != nil {
 				return err
 			}
@@ -66,17 +71,8 @@ func packageVersion(system, tag string) string {
 
 func nativePackages(tag string) ([]string, error) {
 	system := runtime.GOOS
-	arches := []string{"amd64", "arm64"}
-	var suffixes []string
-	switch system {
-	case "windows":
-		suffixes = []string{".exe"}
-	case "linux":
-		suffixes = []string{".deb", ".rpm"}
-	case "darwin":
-		arches = []string{"universal"}
-		suffixes = []string{".pkg"}
-	default:
+	installers := targets.Installers(system)
+	if len(installers) == 0 {
 		return nil, fmt.Errorf("CPack: сборка для %s не поддерживается", system)
 	}
 
@@ -85,12 +81,9 @@ func nativePackages(tag string) ([]string, error) {
 		return nil, err
 	}
 	var files []string
-	for _, arch := range arches {
+	for _, installer := range installers {
+		arch, base := installer.Arch, installer.Base
 		dir := filepath.Join("dist", "cpack", system+"-"+arch)
-		base := "srvx-" + system + "-" + arch
-		if system == "windows" {
-			base += "-setup"
-		}
 		configure := exec.Command(cmake, "-S", "packaging", "-B", dir,
 			"-DSRVX_ARCH="+arch, "-DCPACK_PACKAGE_VERSION="+packageVersion(system, tag), "-DCPACK_PACKAGE_FILE_NAME="+base)
 		if err := runTool("Настройка CPack для "+base, configure); err != nil {
@@ -100,7 +93,7 @@ func nativePackages(tag string) ([]string, error) {
 		if err := runTool("Создание установщиков "+base, create); err != nil {
 			return nil, err
 		}
-		for _, suffix := range suffixes {
+		for _, suffix := range installer.Suffixes {
 			files = append(files, base+suffix)
 		}
 	}
@@ -113,17 +106,7 @@ func cmakeTools() (string, string, error) {
 	if cmakeErr == nil && cpackErr == nil {
 		return cmake, cpack, nil
 	}
-	if runtime.GOOS == "windows" {
-		fmt.Fprintln(os.Stderr, "[*] CMake или CPack нет в PATH. Ищем их в Visual Studio...")
-		vswhere := filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft Visual Studio", "Installer", "vswhere.exe")
-		out, err := exec.Command(vswhere, "-latest", "-products", "*", "-utf8", "-find",
-			`Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe`).Output()
-		if err == nil && len(out) > 0 {
-			cmake = strings.TrimSpace(string(out))
-			return cmake, filepath.Join(filepath.Dir(cmake), "cpack.exe"), nil
-		}
-	}
-	return "", "", fmt.Errorf("для сборки установщика добавьте CMake и CPack в PATH")
+	return findCMake()
 }
 
 func checksums(dir string, names []string) error {

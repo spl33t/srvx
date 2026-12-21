@@ -6,11 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -32,13 +30,6 @@ func fileHash(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func samePath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // cleanupOnce accepts only a hash-verified backup next to this executable.
@@ -103,26 +94,6 @@ func cleanupOnce(marker, target string) (bool, error) {
 		err = nil
 	}
 	return true, err
-}
-
-func CleanupPending(target string) error {
-	if runtime.GOOS != "windows" {
-		return nil
-	}
-	entries, err := os.ReadDir(filepath.Dir(target))
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), ".srvx-go-old-") || !strings.HasSuffix(entry.Name(), ".exe.json") || entry.IsDir() {
-			continue
-		}
-		marker := filepath.Join(filepath.Dir(target), entry.Name())
-		if _, err := cleanupOnce(marker, target); err != nil {
-			return fmt.Errorf("очистка временной копии обновления: %w", err)
-		}
-	}
-	return nil
 }
 
 func CleanupWorker(marker string) error {

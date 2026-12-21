@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/spl33t/srvx/srvx-go/internal/targets"
 )
 
 func TestPackageManagerBlocksDownloadsAndChangesUpdateHints(t *testing.T) {
@@ -30,7 +32,8 @@ func TestPackageManagerBlocksDownloadsAndChangesUpdateHints(t *testing.T) {
 		requests.Add(1)
 		w.WriteHeader(500)
 	})
-	name, err := assetName(runtime.GOOS, runtime.GOARCH)
+	platform, err := targets.For(runtime.GOOS, runtime.GOARCH)
+	name := platform.Archive()
 	if err != nil {
 		t.Fatal(err)
 	}

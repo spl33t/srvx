@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/spl33t/srvx/srvx-go/internal/targets"
 	"github.com/spl33t/srvx/srvx-go/internal/version"
 )
 
@@ -148,7 +149,7 @@ func makeArchive(t *testing.T, data []byte, osName string, extra string) []byte 
 }
 
 func TestExtractionDoesNotWriteArchivePaths(t *testing.T) {
-	for _, osName := range []string{"windows", "linux"} {
+	for _, osName := range targets.Systems() {
 		t.Run(osName, func(t *testing.T) {
 			root := t.TempDir()
 			dir := filepath.Join(root, "bin")
@@ -157,7 +158,11 @@ func TestExtractionDoesNotWriteArchivePaths(t *testing.T) {
 			_ = os.WriteFile(precious, []byte("keep"), 0600)
 			archive := filepath.Join(root, "archive")
 			_ = os.WriteFile(archive, makeArchive(t, []byte("binary"), osName, ""), 0600)
-			stage, err := extract(archive, dir, osName)
+			target, err := targets.For(osName, "amd64")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage, err := ExtractBinary(archive, dir, target)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,12 +172,9 @@ func TestExtractionDoesNotWriteArchivePaths(t *testing.T) {
 				t.Fatal("archive extraction changed an unrelated file")
 			}
 			_ = os.Remove(stage)
-			binary := "srvx"
-			if osName == "windows" {
-				binary += ".exe"
-			}
+			binary := target.Binary
 			_ = os.WriteFile(archive, makeArchive(t, []byte("binary"), osName, binary), 0600)
-			if _, err := extract(archive, dir, osName); err == nil {
+			if _, err := ExtractBinary(archive, dir, target); err == nil {
 				t.Fatal("duplicate binary accepted")
 			}
 			entries, _ := os.ReadDir(dir)
@@ -185,7 +187,8 @@ func TestExtractionDoesNotWriteArchivePaths(t *testing.T) {
 
 func releaseClient(t *testing.T, archive []byte, digest string) (*Client, Release) {
 	t.Helper()
-	name, err := assetName(runtime.GOOS, runtime.GOARCH)
+	platform, err := targets.For(runtime.GOOS, runtime.GOARCH)
+	name := platform.Archive()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/spl33t/srvx/srvx-go/internal/targets"
 	"github.com/spl33t/srvx/srvx-go/internal/version"
 	"golang.org/x/mod/semver"
 )
@@ -41,10 +42,11 @@ func (c *Client) Apply(ctx context.Context, release Release, target string, feed
 	if err := c.checkSelfUpdate(ctx, target); err != nil {
 		return false, fmt.Errorf("%w\n%s", err, release.URL())
 	}
-	name, err := assetName(runtime.GOOS, runtime.GOARCH)
+	platform, err := targets.For(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return false, err
 	}
+	name := platform.Archive()
 	for _, asset := range []string{name, "SHA256SUMS"} {
 		if err := release.asset(asset); err != nil {
 			return false, err
@@ -99,7 +101,7 @@ func (c *Client) Apply(ctx context.Context, release Release, target string, feed
 	}
 	fmt.Fprintln(feedback, "[OK] Контрольная сумма совпадает.")
 	fmt.Fprintln(feedback, "[*] Извлекаем только исполняемый файл и проверяем его версию и платформу...")
-	stage, err := extract(archive.Name(), filepath.Dir(target), runtime.GOOS)
+	stage, err := ExtractBinary(archive.Name(), filepath.Dir(target), platform)
 	if err != nil {
 		return false, err
 	}
@@ -108,7 +110,7 @@ func (c *Client) Apply(ctx context.Context, release Release, target string, feed
 	if err != nil {
 		return false, err
 	}
-	if info.Version != release.Tag || info.OS != runtime.GOOS || info.Arch != runtime.GOARCH {
+	if info.Version != release.Tag || info.OS != platform.OS || info.Arch != platform.Arch {
 		return false, errors.New("версия или платформа бинарника не соответствует релизу; установленный файл не изменён")
 	}
 	if err := ctx.Err(); err != nil {
@@ -143,7 +145,9 @@ func checksum(data []byte, name string) (string, error) {
 	return expected, nil
 }
 
-func extract(archive, dir, osName string) (path string, result error) {
+// ExtractBinary stages only the requested executable. Apply separately verifies
+// the archive digest and checks the staged binary's version and platform.
+func ExtractBinary(archive, dir string, target targets.Target) (path string, result error) {
 	file, err := os.CreateTemp(dir, ".srvx-go-new-")
 	if err != nil {
 		return "", err
@@ -154,10 +158,7 @@ func extract(archive, dir, osName string) (path string, result error) {
 			_ = os.Remove(file.Name())
 		}
 	}()
-	binary := "srvx"
-	if osName == "windows" {
-		binary += ".exe"
-	}
+	binary := target.Binary
 	found := false
 	copyBinary := func(reader io.Reader) error {
 		if found {
@@ -170,7 +171,7 @@ func extract(archive, dir, osName string) (path string, result error) {
 		}
 		return err
 	}
-	if osName == "windows" {
+	if target.Format == targets.ZIP {
 		reader, err := zip.OpenReader(archive)
 		if err != nil {
 			return "", err

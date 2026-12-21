@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/spl33t/srvx/srvx-go/commands"
+	"github.com/spl33t/srvx/srvx-go/internal/targets"
 )
 
 type Entry struct {
@@ -67,7 +68,7 @@ func readContract(id string) (Entry, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return Entry{
 			ID: id, Label: id, Order: 100, Menu: true,
-			Platforms: []string{"windows", "darwin", "linux"},
+			Platforms: targets.Systems(),
 		}, nil
 	}
 	if err != nil {
@@ -88,7 +89,7 @@ func readContract(id string) (Entry, error) {
 	if len(entry.Platforms) == 0 {
 		return Entry{}, fmt.Errorf("%s должен содержать непустой массив platforms", file)
 	}
-	if err := validatePlatforms(file, "platforms", entry.Platforms, []string{"windows", "darwin", "linux"}); err != nil {
+	if err := validatePlatforms(file, "platforms", entry.Platforms, targets.Systems()); err != nil {
 		return Entry{}, err
 	}
 	if err := validatePlatforms(file, "serverPlatforms", entry.ServerPlatforms, []string{"windows", "linux"}); err != nil {
@@ -129,7 +130,7 @@ func WriteHelp(out io.Writer, list []Entry) {
 		} else {
 			fmt.Fprintf(out, "  %-36s %s", names, entry.Description)
 		}
-		if len(entry.Platforms) < 3 {
+		if len(entry.Platforms) < len(targets.Systems()) {
 			fmt.Fprintf(out, " [клиент %s]", strings.Join(entry.Platforms, ", "))
 		}
 		if len(entry.ServerPlatforms) > 0 {
