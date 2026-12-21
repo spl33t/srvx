@@ -46,21 +46,32 @@ func (c catalog) selectRegion(a *cli.IO, server string, o *options) (bool, error
 
 func (c catalog) askSettings(a *cli.IO, p *profile) error {
 	if p.Code == "CUSTOM" {
-		for _, field := range []struct{ key, label, fallback string }{
-			{"culture", "Региональные форматы", p.Culture},
-			{"ui-lang", "Язык интерфейса", p.UILanguage},
-			{"system-locale", "Системная локаль", p.SystemLocale},
-			{"geoid", "GeoID", strconv.Itoa(p.GeoId)},
-			{"timezone", "Часовой пояс Windows", p.TimeZone},
-			{"input-lang", "Язык ввода", p.InputLanguage},
-			{"keyboard", "Раскладка LCID:KLID", p.KeyboardTip},
-			{"ntp", "Серверы NTP", p.NtpServers},
+		geoID := strconv.Itoa(p.GeoId)
+		for _, field := range []struct {
+			label string
+			dst   *string
+		}{
+			{"Региональные форматы", &p.Culture},
+			{"Язык интерфейса", &p.UILanguage},
+			{"Системная локаль", &p.SystemLocale},
+			{"GeoID", &geoID},
+			{"Часовой пояс Windows", &p.TimeZone},
+			{"Язык ввода", &p.InputLanguage},
+			{"Раскладка LCID:KLID", &p.KeyboardTip},
+			{"Серверы NTP", &p.NtpServers},
 		} {
-			value, err := a.Prompt(field.label, field.fallback)
+			value, err := a.Prompt(field.label, *field.dst)
 			if err != nil {
 				return err
 			}
-			if err := c.apply(p, options{changes: []option{{field.key, value}}}); err != nil {
+			*field.dst = value
+			if field.dst == &geoID {
+				p.GeoId, err = parseGeoID(value)
+				if err != nil {
+					return err
+				}
+			}
+			if err := p.validate(); err != nil {
 				return err
 			}
 		}

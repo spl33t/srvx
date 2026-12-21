@@ -9,29 +9,143 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/childprocess"
 )
 
-// Value names the argument in help. An empty Value declares a switch.
-type Flag struct {
-	Name               string
-	Aliases            []string
-	Value, Description string
-	Literal            bool // The next argument may itself be --help, --project or --.
-	AllowEmpty         bool
-	BoolValue          bool // Also accept an explicit =true or =false.
-	NoProject          bool
-	More               func(first, next string) bool
+// Switch and Value deliberately have different fields. For example, a switch
+// cannot be declared with a value name or a literal payload.
+type Switch struct {
+	Name        string
+	Aliases     []string
+	Description string
+	BoolValue   bool // Also accept an explicit =true or =false.
+	NoProject   bool
+}
+
+type Value struct {
+	Name                 string
+	Aliases              []string
+	Metavar, Description string
+	Literal              bool // An opaque command or filename may be --project or --help.
+	AllowEmpty           bool
+	More                 func(first, next string) bool
+}
+
+// FlagInfo is the read-only description used for routing and help.
+type FlagInfo struct {
+	Name                                      string
+	Aliases                                   []string
+	Value, Description                        string
+	Literal, AllowEmpty, BoolValue, NoProject bool
+	More                                      func(first, next string) bool
+	takesValue                                bool
+}
+
+type syntax struct {
+	flags        []FlagInfo
+	positionals  []string
+	childCommand bool
+	bindErr      error
+	bare         bool
+}
+
+// Flags binds a new argument struct for each invocation. Keep Bind deterministic.
+// The same declaration is also used to build the catalog without running the action.
+type Flags struct {
+	syntax
+	assign    map[string]func(string) error
+	positions []func(string) error
+	child     *[]string
+}
+
+func (f *Flags) add(flag FlagInfo, assign func(string) error) {
+	f.flags = append(f.flags, flag)
+	if f.assign == nil {
+		f.assign = make(map[string]func(string) error)
+	}
+	f.assign[flag.Name] = assign
+}
+
+func (f *Flags) Bool(dst *bool, flag Switch) {
+	if dst == nil {
+		f.bindErr = fmt.Errorf("у флага %s не задано поле", flag.Name)
+		return
+	}
+	f.add(FlagInfo{
+		Name: flag.Name, Aliases: flag.Aliases, Description: flag.Description,
+		BoolValue: flag.BoolValue, NoProject: flag.NoProject,
+	}, func(string) error {
+		*dst = true
+		return nil
+	})
+}
+
+// BindValue infers T from the destination and checks the converter's result
+// type at compile time. Converters must return errors safe to display.
+func BindValue[T any](f *Flags, dst *T, flag Value, parse func(string) (T, error)) {
+	if dst == nil || parse == nil {
+		f.bindErr = fmt.Errorf("проверьте поле и разбор параметра %s", flag.Name)
+		return
+	}
+	f.add(FlagInfo{
+		Name: flag.Name, Aliases: flag.Aliases, Value: flag.Metavar, Description: flag.Description,
+		Literal: flag.Literal, AllowEmpty: flag.AllowEmpty, More: flag.More, takesValue: true,
+	}, func(raw string) error {
+		value, err := parse(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", flag.Name, err)
+		}
+		*dst = value
+		return nil
+	})
+}
+
+func (f *Flags) String(dst *string, flag Value) {
+	BindValue(f, dst, flag, func(v string) (string, error) { return v, nil })
+}
+
+// OptionalString distinguishes an omitted argument from an explicit empty one.
+func (f *Flags) OptionalString(dst **string, flag Value) {
+	BindValue(f, dst, flag, func(v string) (*string, error) { return &v, nil })
+}
+
+func (f *Flags) Exec(dst *string) {
+	f.String(dst, Value{Name: "--exec", Aliases: []string{"-e"}, Metavar: "команда", Literal: true, Description: "Выполнить команду на сервере"})
+}
+
+func BindArgument[T any](f *Flags, dst *T, name string, parse func(string) (T, error)) {
+	if dst == nil || parse == nil || name == "" {
+		f.bindErr = errors.New("укажите имя, поле и разбор позиционного аргумента")
+		return
+	}
+	f.positionals = append(f.positionals, name)
+	f.positions = append(f.positions, func(raw string) error {
+		v, err := parse(raw)
+		if err != nil {
+			return err
+		}
+		*dst = v
+		return nil
+	})
+}
+
+func (f *Flags) Argument(dst *string, name string) {
+	BindArgument(f, dst, name, func(v string) (string, error) { return v, nil })
+}
+
+func (f *Flags) Child(dst *[]string) {
+	if dst == nil || f.child != nil {
+		f.bindErr = errors.New("укажите одно поле для дочерней команды")
+		return
+	}
+	f.childCommand = true
+	f.child = dst
 }
 
 var (
-	projectFlag = Flag{Name: "--project", Value: "папка", Description: "Выбрать проект для этой команды"}
-	helpFlag    = Flag{Name: "--help", Aliases: []string{"-h", "/?"}, Description: "Показать справку без загрузки проекта"}
-	globalFlags = []Flag{projectFlag, helpFlag}
+	projectFlag = FlagInfo{Name: "--project", Value: "папка", Description: "Выбрать проект для этой команды", takesValue: true}
+	helpFlag    = FlagInfo{Name: "--help", Aliases: []string{"-h", "/?"}, Description: "Показать справку без загрузки проекта"}
+	globalFlags = []FlagInfo{projectFlag, helpFlag}
 )
 
-func ExecFlag() Flag {
-	return Flag{Name: "--exec", Aliases: []string{"-e"}, Value: "команда", Literal: true, Description: "Выполнить команду на сервере"}
-}
-
-func (f Flag) synopsis(aliases bool) string {
+func (f FlagInfo) synopsis(aliases bool) string {
 	name := f.Name
 	if aliases && len(f.Aliases) != 0 {
 		name += ", " + strings.Join(f.Aliases, ", ")
@@ -43,10 +157,13 @@ func (f Flag) synopsis(aliases bool) string {
 }
 
 func (c Command) validateFlags() error {
+	if c.bindErr != nil {
+		return fmt.Errorf("команда %q: %w", c.ID, c.bindErr)
+	}
 	seen := map[string]bool{}
-	for _, group := range [][]Flag{globalFlags, c.Flags} {
+	for _, group := range [][]FlagInfo{globalFlags, c.flags} {
 		for _, f := range group {
-			if f.Description == "" || (f.Value == "" && (f.Literal || f.AllowEmpty || f.More != nil)) || (f.Value != "" && f.BoolValue) {
+			if f.Description == "" || f.takesValue != (f.Value != "") {
 				return fmt.Errorf("команда %q: проверьте описание и тип параметра %q", c.ID, f.Name)
 			}
 			for _, name := range append([]string{f.Name}, f.Aliases...) {
@@ -61,16 +178,16 @@ func (c Command) validateFlags() error {
 	return nil
 }
 
-func (c Command) flagKey(name string) string {
-	if c.BareSwitches {
+func (c syntax) flagKey(name string) string {
+	if c.bare {
 		name = strings.TrimLeft(name, "-")
 	}
 	return strings.ToLower(name)
 }
 
-func (c Command) matches(f Flag, name string) bool {
+func (c syntax) matches(f FlagInfo, name string) bool {
 	// Windows region also accepts -Name and bare switches.
-	if c.BareSwitches && f.Value != "" && !strings.HasPrefix(name, "-") {
+	if c.bare && f.Value != "" && !strings.HasPrefix(name, "-") {
 		return false
 	}
 	key := c.flagKey(name)
@@ -85,78 +202,54 @@ func (c Command) matches(f Flag, name string) bool {
 	return false
 }
 
-func (c Command) flag(name string) Flag {
-	for _, f := range c.Flags {
+func (c syntax) flag(name string) FlagInfo {
+	for _, f := range c.flags {
 		if c.matches(f, name) {
 			return f
 		}
 	}
-	return Flag{}
+	return FlagInfo{}
 }
 
-type Option struct{ Name, Value string }
-
-type Options struct {
-	Flags     []Option // Canonical names in command-line order.
-	Args      []string // Positional arguments only.
-	Child     []string // Literal arguments after --.
-	NoProject bool
-}
-
-// Lookup distinguishes an explicitly empty value from an omitted flag.
-func (o Options) Lookup(name string) *string {
-	for i := range o.Flags {
-		if o.Flags[i].Name == name {
-			return &o.Flags[i].Value
-		}
+func (f *Flags) parse(args []string, mode ProjectMode) (ProjectMode, error) {
+	if f.bindErr != nil {
+		return mode, f.bindErr
 	}
-	return nil
-}
-
-func (o Options) Has(name string) bool { return o.Lookup(name) != nil }
-
-func (o Options) Value(name string) string {
-	if v := o.Lookup(name); v != nil {
-		return *v
-	}
-	return ""
-}
-
-// Parse checks the invocation before configuration, prompts and network access.
-// Error messages never echo an untrusted argument or the remote command.
-func (c Command) Parse(args []string) (Options, error) {
-	var o Options
-	if c.ChildCommand {
+	position := 0
+	if f.child != nil {
 		var err error
-		args, o.Child, err = childprocess.Split(args)
+		args, *f.child, err = childprocess.Split(args)
 		if err != nil {
-			return o, err
+			return mode, err
 		}
 	}
 	seen := make(map[string]bool)
 	for i := 0; i < len(args); i++ {
 		raw := args[i]
 		name, value, inline := strings.Cut(raw, "=")
-		f := c.flag(name)
-		if f.Name == "" {
+		spec := f.flag(name)
+		if spec.Name == "" {
 			if strings.HasPrefix(raw, "-") {
-				return o, errors.New("неизвестный параметр")
+				return mode, errors.New("неизвестный параметр")
 			}
-			if len(o.Args) >= len(c.Positionals) {
-				return o, errors.New("лишний аргумент команды")
+			if position >= len(f.positions) {
+				return mode, errors.New("лишний аргумент команды")
 			}
-			o.Args = append(o.Args, raw)
+			if err := f.positions[position](raw); err != nil {
+				return mode, err
+			}
+			position++
 			continue
 		}
-		if seen[f.Name] {
-			return o, fmt.Errorf("параметр %s указан повторно", f.Name)
+		if seen[spec.Name] {
+			return mode, fmt.Errorf("параметр %s указан повторно", spec.Name)
 		}
-		seen[f.Name] = true
-		if f.Value == "" {
+		seen[spec.Name] = true
+		if spec.Value == "" {
 			if inline {
 				set, err := strconv.ParseBool(value)
-				if !f.BoolValue || err != nil {
-					return o, fmt.Errorf("недопустимое значение параметра %s", f.Name)
+				if !spec.BoolValue || err != nil {
+					return mode, fmt.Errorf("недопустимое значение параметра %s", spec.Name)
 				}
 				if !set {
 					continue
@@ -166,26 +259,25 @@ func (c Command) Parse(args []string) (Options, error) {
 		} else {
 			if !inline {
 				i++
-				if i >= len(args) || (!f.Literal && strings.HasPrefix(args[i], "-")) {
-					return o, fmt.Errorf("параметр %s требует значение", f.Name)
+				if i >= len(args) || (!spec.Literal && strings.HasPrefix(args[i], "-")) {
+					return mode, fmt.Errorf("параметр %s требует значение", spec.Name)
 				}
 				value = args[i]
 			}
-			if !f.AllowEmpty && strings.TrimSpace(value) == "" {
-				return o, fmt.Errorf("параметр %s требует непустое значение", f.Name)
+			if !spec.AllowEmpty && strings.TrimSpace(value) == "" {
+				return mode, fmt.Errorf("параметр %s требует непустое значение", spec.Name)
 			}
-			for f.More != nil && i+1 < len(args) && f.More(value, args[i+1]) {
+			for spec.More != nil && i+1 < len(args) && spec.More(value, args[i+1]) {
 				i++
 				value += "," + args[i]
 			}
 		}
-		o.Flags = append(o.Flags, Option{f.Name, value})
-		o.NoProject = o.NoProject || f.NoProject
-	}
-	if c.Validate != nil {
-		if err := c.Validate(o); err != nil {
-			return o, err
+		if err := f.assign[spec.Name](value); err != nil {
+			return mode, err
+		}
+		if spec.NoProject {
+			mode = NoProject
 		}
 	}
-	return o, nil
+	return mode, nil
 }

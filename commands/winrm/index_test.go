@@ -29,7 +29,7 @@ func TestInvalidCommandDoesNotConnect(t *testing.T) {
 		// Empty actions fail immediately if validation attempts network access.
 		opts, err := Command().Parse(tc.args)
 		if err == nil {
-			err = execute(t.Context(), cli.Invocation{Terminal: a, Config: project.Config{ServerOS: tc.os}, Options: opts}, actions{})
+			err = execute(t.Context(), cli.Invocation{Terminal: a, Config: project.Config{ServerOS: tc.os}}, opts, actions{})
 		}
 		if err == nil || out.Len() != 0 {
 			t.Fatalf("invalid command accepted: %q, %s: %v", tc.args, tc.os, err)
@@ -38,7 +38,7 @@ func TestInvalidCommandDoesNotConnect(t *testing.T) {
 	a, _, _ := testutil.Terminal(t, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	err := execute(ctx, cli.Invocation{Terminal: a, Config: project.Config{ServerOS: "windows"}, Options: testutil.Options(t, Command(), "--exec", "Get-Date")}, actions{})
+	err := execute(ctx, cli.Invocation{Terminal: a, Config: project.Config{ServerOS: "windows"}}, testutil.Options(t, Command(), "--exec", "Get-Date"), actions{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestCommandPreservesOutputAndRemoteExit(t *testing.T) {
 		client := new(winrm.Client)
 		const script = "Write-Output 'Привет'; exit 17"
 		connected, executed := false, false
-		err := execute(t.Context(), cli.Invocation{Terminal: a, Config: cfg, Options: testutil.Options(t, Command(), option, script)}, actions{
+		err := execute(t.Context(), cli.Invocation{Terminal: a, Config: cfg}, testutil.Options(t, Command(), option, script), actions{
 			connect: func(_ context.Context, terminal *cli.IO, received project.Config) (*winrm.Client, string, error) {
 				connected = true
 				if terminal != a || received.Server != cfg.Server || received.RDPUser != cfg.RDPUser {

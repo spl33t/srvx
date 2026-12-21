@@ -17,9 +17,9 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
 
-func Index(ctx context.Context, call cli.Invocation) error {
-	a, cfg, args := call.Terminal, call.Config, call.Args
-	update := call.Has("--update")
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
+	a, cfg := call.Terminal, call.Config
+	update := args.Update
 	program, err := a.FindProgram(ctx, "VS Code", findVSCode)
 	if err != nil {
 		return err
@@ -40,11 +40,7 @@ func Index(ctx context.Context, call cli.Invocation) error {
 	} else {
 		fmt.Fprintln(a.Err, "[!] Вход по SSH-ключу недоступен. VS Code запросит пароль при подключении.")
 	}
-	var explicit string
-	if len(args) > 0 {
-		explicit = args[0]
-	}
-	user, folder, err := chooseFolder(ctx, a, cfg, key, explicit)
+	user, folder, err := chooseFolder(ctx, a, cfg, key, args.RemotePath)
 	if err != nil {
 		return err
 	}

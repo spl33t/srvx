@@ -7,8 +7,20 @@ import (
 	"testing"
 )
 
+type execArgs struct{ Exec, File string }
+
+func execDefinition() Definition[execArgs] {
+	return Definition[execArgs]{
+		Meta: Meta{Label: "Example", Description: "Example command"},
+		Bind: func(f *Flags, o *execArgs) {
+			f.Exec(&o.Exec)
+			f.String(&o.File, Value{Name: "--run-file", Metavar: "file", Literal: true, Description: "Run file"})
+		},
+	}
+}
+
 func TestHelpHandlesFlagsAndLiteralArguments(t *testing.T) {
-	cmd := Command{Flags: []Flag{ExecFlag(), {Name: "--run-file", Value: "file", Literal: true}}}
+	cmd := execDefinition().Register()
 	for _, tc := range []struct {
 		args   []string
 		wanted bool
@@ -32,7 +44,8 @@ func (helpFailureWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe
 
 func TestHelpUsesMetadataAndPreservesOutputErrors(t *testing.T) {
 	a, out, feedback := feedbackConsole(t)
-	entry := Command{ID: "example", Description: "Example command", Flags: []Flag{ExecFlag()}}
+	entry := execDefinition().Register()
+	entry.ID = "example"
 	if err := entry.WriteHelp(a.Out); err != nil || feedback.String() != "" {
 		t.Fatal(err, feedback)
 	}
@@ -47,12 +60,12 @@ func TestHelpUsesMetadataAndPreservesOutputErrors(t *testing.T) {
 }
 
 func TestExecCommandPreservesPayloadAndRejectsInvalidArguments(t *testing.T) {
-	cmd := Command{Flags: []Flag{ExecFlag()}}
+	cmd := execDefinition()
 	for _, payload := range []string{"--help", "  Write-Output 'Привет'\nexit 17  "} {
 		for _, option := range []string{"--exec", "-e", "--EXEC"} {
 			got, err := cmd.Parse([]string{option, payload})
-			if err != nil || got.Value("--exec") != payload {
-				t.Fatalf("payload changed: %q %v", got.Value("--exec"), err)
+			if err != nil || got.Exec != payload {
+				t.Fatalf("payload changed: %q %v", got.Exec, err)
 			}
 		}
 	}

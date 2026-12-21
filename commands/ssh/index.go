@@ -18,11 +18,11 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/terminal"
 )
 
-func Index(ctx context.Context, call cli.Invocation) error {
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
 	a, cfg := call.Terminal, call.Config
 	ctx = WithTerminal(ctx, a)
 	p := cfg.Passwords
-	if file := call.Value("--run-file"); file != "" {
+	if file := args.RunFile; file != "" {
 		if !cfg.IsWindows() || !platform.IsFile(file) {
 			return errors.New("--run-file требует файл .ps1 и Windows-сервер")
 		}
@@ -37,15 +37,15 @@ func Index(ctx context.Context, call cli.Invocation) error {
 			cfg.User = user
 		}
 		var scriptArgs []string
-		if call.Has("--require-elevated") {
+		if args.RequireElevated {
 			scriptArgs = append(scriptArgs, "-RequireElevated")
 		}
-		if call.Has("--check-only") {
+		if args.CheckOnly {
 			scriptArgs = append(scriptArgs, "-CheckOnly")
 		}
 		return WindowsScript(ctx, a.Err, cfg, p, path, scriptArgs, a.Out)
 	}
-	return Session(ctx, a, cfg, p, call.Value("--exec"), a.Out)
+	return Session(ctx, a, cfg, p, args.Exec, a.Out)
 }
 
 func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passwords, command string, out io.Writer) error {

@@ -19,33 +19,36 @@ func TestSishEnvironmentDefaultsAndActionScope(t *testing.T) {
 	t.Setenv("SRVX_SISH_PORT", "8443")
 	t.Setenv("SRVX_SISH_IP", "8.8.8.8")
 	t.Setenv("SRVX_SISH_EMAIL", "admin@example.com")
-	settings, err := ResolveSish("tunnel", "private.example.com", SishOverrides{})
+	settings, err := ResolveSish(SishTunnel, "private.example.com", SishOverrides{})
 	if err != nil || settings.LocalPort != 5173 || settings.Port != 8443 || settings.IP != "8.8.8.8" || settings.Email != "" {
 		t.Fatalf("environment defaults: %+v, %v", settings, err)
 	}
 	t.Setenv("PORT", "invalid")
 	t.Setenv("SRVX_SISH_LOCAL_PORT", "invalid")
 	t.Setenv("SRVX_SISH_PORT", "invalid")
-	settings, err = ResolveSish("install", "private.example.com", SishOverrides{})
+	settings, err = ResolveSish(SishInstall, "private.example.com", SishOverrides{})
 	if err != nil || settings.Email != "admin@example.com" || settings.Port != 443 || settings.LocalPort != 0 {
 		t.Fatalf("install consumed tunnel-only defaults: %+v, %v", settings, err)
 	}
 	t.Setenv("SRVX_SISH_EMAIL", "invalid")
-	settings, err = ResolveSish("status", "private.example.com", SishOverrides{})
+	settings, err = ResolveSish(SishStatus, "private.example.com", SishOverrides{})
 	if err != nil || settings.Email != "" || len(settings.Environment) != 1 {
 		t.Fatalf("status consumed irrelevant defaults: %+v, %v", settings, err)
 	}
 }
 
 func TestSishInvalidEnvironmentReportsNameWithoutValue(t *testing.T) {
-	for _, test := range []struct{ name, value, action string }{
-		{"PORT", "secret-invalid-port", "tunnel"},
-		{"SRVX_SISH_LOCAL_PORT", "0", "tunnel"},
-		{"SRVX_SISH_LOCAL_PORT", "65536", "tunnel"},
-		{"SRVX_SISH_PORT", "8500", "tunnel"},
-		{"SRVX_SISH_PORT", "secret-invalid-port", "tunnel"},
-		{"SRVX_SISH_IP", "secret-invalid-address", "tunnel"},
-		{"SRVX_SISH_EMAIL", "secret-invalid-email", "install"},
+	for _, test := range []struct {
+		name, value string
+		action      SishAction
+	}{
+		{"PORT", "secret-invalid-port", SishTunnel},
+		{"SRVX_SISH_LOCAL_PORT", "0", SishTunnel},
+		{"SRVX_SISH_LOCAL_PORT", "65536", SishTunnel},
+		{"SRVX_SISH_PORT", "8500", SishTunnel},
+		{"SRVX_SISH_PORT", "secret-invalid-port", SishTunnel},
+		{"SRVX_SISH_IP", "secret-invalid-address", SishTunnel},
+		{"SRVX_SISH_EMAIL", "secret-invalid-email", SishInstall},
 	} {
 		t.Run(test.name+"/"+test.value, func(t *testing.T) {
 			clearSishEnvironment(t)
@@ -63,12 +66,12 @@ func TestSishMissingAndEmptyEnvironmentUsesDefaults(t *testing.T) {
 	t.Setenv("SRVX_SISH_LOCAL_PORT", "  ")
 	t.Setenv("SRVX_SISH_PORT", "  ")
 	t.Setenv("SRVX_SISH_IP", "  ")
-	settings, err := ResolveSish("tunnel", "8.8.8.8", SishOverrides{})
+	settings, err := ResolveSish(SishTunnel, "8.8.8.8", SishOverrides{})
 	if err != nil || settings.LocalPort != 0 || settings.Port != 443 || settings.IP != "8.8.8.8" || len(settings.Environment) != 0 {
 		t.Fatalf("empty defaults: %+v, %v", settings, err)
 	}
 	t.Setenv("PORT", "3001")
-	settings, err = ResolveSish("tunnel", "8.8.8.8", SishOverrides{})
+	settings, err = ResolveSish(SishTunnel, "8.8.8.8", SishOverrides{})
 	if err != nil || settings.LocalPort != 3001 {
 		t.Fatalf("PORT fallback: %+v, %v", settings, err)
 	}

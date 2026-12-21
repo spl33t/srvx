@@ -6,10 +6,11 @@ import (
 	"testing"
 )
 
-var projectCommands = []Command{
-	{ID: "ssh", Flags: []Flag{ExecFlag(), {Name: "--run-file", Value: "file", Literal: true}}},
-	{ID: "winrm", Flags: []Flag{ExecFlag()}},
-}
+var projectCommands = func() []Command {
+	ssh, winrm := execDefinition().Register(), execDefinition().Register()
+	ssh.ID, winrm.ID = "ssh", "winrm"
+	return []Command{ssh, winrm}
+}()
 
 func TestProjectFlagPreservesCommandArguments(t *testing.T) {
 	for _, tc := range []struct {

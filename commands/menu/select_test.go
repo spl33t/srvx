@@ -14,7 +14,7 @@ import (
 )
 
 func TestMenuFiltersClientAndServerIndependently(t *testing.T) {
-	list, err := cli.List(map[string]cli.Command{"winscp": winscp.Command(), "sftp": sftp.Command(), "rdp": rdp.Command(), "lxqt": lxqt.Command()})
+	list, err := cli.List(map[string]cli.Command{"winscp": winscp.Command().Register(), "sftp": sftp.Command().Register(), "rdp": rdp.Command().Register(), "lxqt": lxqt.Command().Register()})
 	if err != nil {
 		t.Fatal(err)
 	}

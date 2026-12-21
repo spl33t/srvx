@@ -11,15 +11,26 @@ package hello
 
 import "github.com/spl33t/srvx/srvx-go/internal/cli"
 
-func Command() cli.Command {
-    return cli.Command{
-        Label:       "Приветствие",
-        Description: "Вывести приветствие",
-        Aliases:     []string{"hi"},
-        Order:       100,
-        Project:     cli.NoProject,
-        Flags: []cli.Flag{
-            {Name: "--name", Aliases: []string{"-n"}, Value: "имя", Description: "Кого поприветствовать"},
+type Args struct {
+    Name string
+}
+
+func Command() cli.Definition[Args] {
+    return cli.Definition[Args]{
+        Meta: cli.Meta{
+            Label:       "Приветствие",
+            Description: "Вывести приветствие",
+            Aliases:     []string{"hi"},
+            Order:       100,
+            Project:     cli.NoProject,
+        },
+        Bind: func(f *cli.Flags, args *Args) {
+            f.String(&args.Name, cli.Value{
+                Name:        "--name",
+                Aliases:     []string{"-n"},
+                Metavar:     "имя",
+                Description: "Кого поприветствовать",
+            })
         },
         Run: Index,
     }
@@ -43,11 +54,11 @@ import (
     "github.com/spl33t/srvx/srvx-go/internal/cli"
 )
 
-func Index(ctx context.Context, call cli.Invocation) error {
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
     if err := ctx.Err(); err != nil {
         return err
     }
-    name := cmp.Or(call.Value("--name"), "мир")
+    name := cmp.Or(args.Name, "мир")
     _, err := fmt.Fprintf(call.Terminal.Out, "Привет, %s!\n", name)
     return err
 }
@@ -57,36 +68,54 @@ func Index(ctx context.Context, call cli.Invocation) error {
 начало и результат в stderr. Для заметных этапов добавляйте сообщения в
 `call.Terminal.Err`. Результат команды пишите в `call.Terminal.Out`.
 
+## Что проверяет компилятор
+
+[`cli.Definition[T]`](../internal/cli/command.go) задаёт один тип для
+`Bind(*cli.Flags, *T)`, `Validate(T) error` и
+`Run(context.Context, cli.Invocation, T) error`. В примере выше `T` — это
+`Args`. При переименовании поля компилятор покажет места, где осталось старое имя.
+Для команды без параметров верните `cli.Plain` через `cli.Simple(meta, Index)`.
+Тогда обработчик принимает только контекст и `cli.Invocation`, как у [ping](../commands/ping/command.go).
+
+При каждом вызове создаётся новая структура. Реестр хранит общую информацию и
+функцию подготовки. После разбора параметров она возвращает функцию запуска
+с уже заполненной структурой. В обработчике нет поиска флагов по строке,
+приведений типов и повторного разбора. Сохраняйте одинаковый набор привязок
+при каждом вызове `Bind`. Эту функцию используют и справка, и запуск.
+
+| Метод или функция [разбора](../internal/cli/flags.go) | Куда попадает значение |
+| --- | --- |
+| `f.Bool(&args.Check, cli.Switch{…})` | В `bool`. Можно разрешить явное `=false` через `BoolValue` или пропустить проект при включении через `NoProject`. |
+| `f.String(&args.Name, cli.Value{…})` | В `string`. `Metavar` задаёт подпись аргумента в справке. `Literal` сохраняет следующий аргумент дословно. |
+| `f.OptionalString(&args.Email, cli.Value{…})` | В `*string`. С `AllowEmpty` можно отличить пропущенный параметр от явно пустого. |
+| `f.Exec(&args.Exec)` | В `string` без изменения текста команды. [SSH](../commands/ssh/command.go) и [WinRM](../commands/winrm/command.go) используют общее описание `--exec` и `-e`. |
+| `f.Argument(&args.Path, "PATH")` и `f.Child(&args.Child)` | Позиционный аргумент попадает в `string`. Программа и её аргументы после `--` попадают в `[]string`. |
+| `cli.BindValue(f, &args.Port, spec, parse)` | Go выводит тип `T` из поля. Преобразователь должен иметь сигнатуру `func(string) (T, error)`. Для позиционных аргументов используйте `cli.BindArgument`. |
+
+Например, [sish](../commands/sish/command.go) различает типы локального и
+публичного портов. Компилятор отклонит привязку преобразователя публичного
+порта к полю локального порта. Параметр [GeoID](../commands/windows-region/command.go)
+использует преобразователь в `int`. Ошибки преобразователей видит пользователь,
+поэтому не включайте в них секретные значения.
+
 ## Настройки запуска
 
-| Поля [`cli.Command`](../internal/cli/command.go) | Поведение |
+| Поля `cli.Meta` | Поведение |
 | --- | --- |
-| `Label`, `Description`, `Run` | Обязательные подпись, краткое описание и обработчик. |
+| `Label`, `Description` | Обязательные подпись и краткое описание. |
 | `Aliases`, `Order`, `Hidden`, `Default` | Дополнительные имена, порядок, скрытие из меню и выбор при запуске без аргументов. По умолчанию команда видна в меню. |
-| `Project` | Обычно нужен проект. `cli.NoProject` отключает загрузку. `cli.OptionalProject` позволяет работать без доступной конфигурации, как в [меню](../commands/menu/command.go). |
-| `Platforms`, `ServerPlatforms`, `NeedsSSHUser` | По умолчанию доступны все поддерживаемые клиенты и серверы. Последний флаг скрывает пункт меню для Windows-сервера без SSH-логина. |
-| `Flags`, `Positionals`, `ChildCommand` | Флаги, имена допустимых позиционных аргументов по порядку и передача дочерней команды после `--`. |
-| `Validate` | Проверяет сочетания аргументов до загрузки проекта. Правила конфигурации остаются в `internal/project`. |
+| `Project` | По умолчанию `cli.RequiredProject`. Режим `cli.NoProject` отключает загрузку. `cli.OptionalProject` позволяет работать без доступной конфигурации, как в [меню](../commands/menu/command.go). |
+| `Clients` | По умолчанию доступны все клиенты. Для ограничения используйте `[]cli.ClientOS` с `cli.WindowsClient`, `cli.MacClient` или `cli.LinuxClient`. |
+| `Servers`, `NeedsSSHUser` | Для ограничений сервера используйте `[]cli.ServerOS` с `cli.WindowsServer` или `cli.LinuxServer`. Второе поле скрывает пункт меню для Windows-сервера без SSH-логина. |
 | `Usage`, `Details`, `ExtraHelp`, `HelpOnEmpty` | Особая форма запуска, пояснения, динамическое дополнение и показ справки при пустом вводе. Стандартную форму и список флагов строит CLI. |
 | `SkipUpdateCheck` | Пропускает фоновую проверку обновлений, например для `version` и `update`. |
 
-В [`cli.Flag`](../internal/cli/flags.go) задайте основное имя с дефисами,
-описание и при необходимости алиасы. Без `Value` флаг работает как переключатель.
-С `Value` он принимает аргумент через пробел или `=`. Для `--name` и `-n`
-обработчик одинаково вызывает `call.Value("--name")`.
-
-- `call.Has` проверяет наличие флага. `call.Lookup` различает пропущенное и
-  явно пустое значение при `AllowEmpty`. Пример есть в [sish](../commands/sish/index.go).
-- `Literal` сохраняет следующий аргумент дословно, даже если он совпадает
-  с `--help` или `--project`. [SSH](../commands/ssh/command.go) и
-  [WinRM](../commands/winrm/command.go) используют общее описание `cli.ExecFlag()`.
-- `NoProject` у флага позволяет пропустить загрузку для отдельного действия
-  вроде [`vscode --update`](../commands/vscode/command.go).
-- `call.Args` содержит только позиционные аргументы. `call.Child` содержит
-  имя запускаемой программы и её аргументы после разделителя `--`.
-- `--project`, `--help`, `-h` и `/?` доступны всем командам автоматически.
-  Неизвестные флаги, повтор одного флага через алиасы и лишние аргументы
-  отклоняются до запуска обработчика.
+Имена флагов и алиасы остаются строками. Каталог проверяет пересечения имён
+и резервирует `--project`, `--help`, `-h` и `/?` для всех команд.
+Неизвестные флаги, повтор одного флага через алиасы и лишние аргументы
+отклоняются до запуска обработчика. Если требуется проверить сочетания флагов,
+укажите `Validate` в фабрике, как у [VS Code](../commands/vscode/command.go).
+Проверку значений конфигурации оставьте в `internal/project`.
 
 ## Сборка и проверка
 

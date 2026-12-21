@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	sish "github.com/spl33t/srvx/srvx-go/commands/sish"
+	sshcmd "github.com/spl33t/srvx/srvx-go/commands/ssh"
+	vscode "github.com/spl33t/srvx/srvx-go/commands/vscode"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 	"github.com/spl33t/srvx/srvx-go/internal/testutil"
@@ -30,21 +33,27 @@ func TestFactoriesDescribeEveryFlagAndAlias(t *testing.T) {
 				if err := run(t.Context(), a, t.TempDir(), []string{name, "--help"}); err != nil || feedback.Len() != 0 {
 					t.Fatalf("help for %s started an action: %v %s", name, err, feedback)
 				}
-				for _, flag := range cmd.Flags {
+				for _, flag := range cmd.Flags() {
 					for _, spelling := range append([]string{flag.Name}, flag.Aliases...) {
 						if !strings.Contains(out.String(), spelling) {
 							t.Fatalf("help for %s omits %s", name, spelling)
 						}
-						// Only check spelling and value binding here. Combinations
-						// such as --check-only with --run-file are tested separately.
-						syntax := cmd
-						syntax.Validate = nil
 						args := []string{spelling}
-						if flag.Value != "" {
-							args = append(args, "value")
+						switch flag.Name {
+						case "--check-only", "--require-elevated":
+							args = append(args, "--run-file", "example.ps1")
+						case "--geoid":
+							args = append(args, "244")
+						case "--port":
+							args = append(args, "8443")
+						case "--ip":
+							args = append(args, "8.8.8.8")
+						default:
+							if flag.Value != "" {
+								args = append(args, "value")
+							}
 						}
-						opts, err := syntax.Parse(args)
-						if err != nil || !opts.Has(flag.Name) {
+						if _, err := cmd.Prepare(args); err != nil {
 							t.Fatalf("option %s was not bound to %s: %v", spelling, flag.Name, err)
 						}
 					}
@@ -66,6 +75,9 @@ func TestInvalidSyntaxStopsBeforeProjectOrHandler(t *testing.T) {
 		{"region", "--yes=false"},
 		{"region", "--timezone"},
 		{"sish", "3000", "--"},
+		{"sish", "bad-port"},
+		{"sish", "3000", "--port=80"},
+		{"region", "--geoid", sensitive},
 		{"sish", "install", "--", "node"},
 		{"update", "--check=false", "-check"},
 		{"version", "--json", sensitive},
@@ -83,6 +95,25 @@ func TestInvalidSyntaxStopsBeforeProjectOrHandler(t *testing.T) {
 	}
 }
 
+// Capture the typed value at the real handler boundary, after dispatch.
+func captureArgs[T any](t *testing.T, dir, id string, d cli.Definition[T], args ...string) (cli.Invocation, T) {
+	t.Helper()
+	original := handlers[id]
+	defer func() { handlers[id] = original }()
+	var got T
+	var invocation cli.Invocation
+	d.Run = func(_ context.Context, call cli.Invocation, opts T) error {
+		got, invocation = opts, call
+		return nil
+	}
+	handlers[id] = d.Register()
+	a, _, feedback := testutil.Terminal(t, "")
+	if err := run(t.Context(), a, "", append([]string{"--project", dir}, args...)); err != nil || invocation.ClientOS != runtime.GOOS {
+		t.Fatalf("%s handler not reached: %v %s", id, err, feedback)
+	}
+	return invocation, got
+}
+
 func TestFactoryDispatchPreservesSpecialArguments(t *testing.T) {
 	dir := t.TempDir()
 	cfg := project.Defaults(dir)
@@ -90,45 +121,21 @@ func TestFactoryDispatchPreservesSpecialArguments(t *testing.T) {
 	if err := project.Write(cfg); err != nil {
 		t.Fatal(err)
 	}
-	list, err := cli.List(handlers)
-	if err != nil {
-		t.Fatal(err)
+	call, code := captureArgs(t, filepath.Join(dir, "missing"), "vscode", vscode.Command(), "code", "-u")
+	if !code.Update || call.Config.Server != "" {
+		t.Fatal("standalone update loaded a project")
 	}
-	for _, tc := range []struct {
-		args        []string
-		flag, value string
-		child       []string
-		standalone  bool
-	}{
-		{args: []string{"code", "-u"}, flag: "--update", standalone: true},
-		{args: []string{"ssh", "-e", "--project"}, flag: "--exec", value: "--project"},
-		{args: []string{"ssh", "--run-file", "--help", "--check-only"}, flag: "--run-file", value: "--help"},
-		{args: []string{"sish", "3000", "--port=8443", "--", "node", "--project", "app", "--help"}, flag: "--port", value: "8443", child: []string{"node", "--project", "app", "--help"}},
-	} {
-		t.Run(strings.Join(tc.args[:2], " "), func(t *testing.T) {
-			cmd, ok := cli.Find(list, tc.args[0])
-			if !ok {
-				t.Fatal("missing route")
-			}
-			original := handlers[cmd.ID]
-			t.Cleanup(func() { handlers[cmd.ID] = original })
-			invoked := false
-			cmd.Run = func(_ context.Context, call cli.Invocation) error {
-				invoked = true
-				if call.ClientOS != runtime.GOOS || !call.Has(tc.flag) || call.Value(tc.flag) != tc.value || !slices.Equal(call.Child, tc.child) || (call.Config.Server == "") != tc.standalone {
-					t.Fatal("parameters or project mode changed")
-				}
-				return nil
-			}
-			handlers[cmd.ID] = cmd
-			selected := dir
-			if tc.standalone {
-				selected = filepath.Join(dir, "missing")
-			}
-			a, _, feedback := testutil.Terminal(t, "")
-			if err := run(t.Context(), a, "", append([]string{"--project", selected}, tc.args...)); err != nil || !invoked {
-				t.Fatalf("handler was not called: %v %s", err, feedback)
-			}
-		})
+	call, ssh := captureArgs(t, dir, "ssh", sshcmd.Command(), "ssh", "-e", "--project")
+	if ssh.Exec != "--project" || call.Config.Server != cfg.Server {
+		t.Fatal("literal command or project lost")
+	}
+	_, script := captureArgs(t, dir, "ssh", sshcmd.Command(), "ssh", "--run-file", "--help", "--check-only")
+	if script.RunFile != "--help" || !script.CheckOnly || script.RequireElevated {
+		t.Fatal("script flags changed")
+	}
+	_, tunnel := captureArgs(t, dir, "sish", sish.Command(), "sish", "3000", "--port=8443", "--", "node", "--project", "app", "--help")
+	port, err := project.ParseSishHTTPSPort("8443")
+	if err != nil || tunnel.Port != port || tunnel.Target.LocalPort.Number() != 3000 || !slices.Equal(tunnel.Child, []string{"node", "--project", "app", "--help"}) {
+		t.Fatal("typed ports or child arguments changed")
 	}
 }

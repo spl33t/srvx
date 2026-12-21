@@ -8,6 +8,24 @@ import (
 
 func Architectures() []string { return []string{"amd64", "arm64"} }
 
+// OS is also the client OS selector for command registration.
+type OS uint8
+
+const (
+	Windows OS = iota + 1
+	Darwin
+	Linux
+)
+
+func (os OS) String() string {
+	for _, system := range systems {
+		if system.id == os {
+			return system.name
+		}
+	}
+	return ""
+}
+
 type Format string
 
 const (
@@ -17,13 +35,14 @@ const (
 
 // The order also determines the default client list in the command catalog.
 var systems = []struct {
+	id           OS
 	name, binary string
 	format       Format
 	packages     []string
 }{
-	{"windows", "srvx.exe", ZIP, []string{".exe"}},
-	{"darwin", "srvx", TarGZ, []string{".pkg"}},
-	{"linux", "srvx", TarGZ, []string{".deb", ".rpm"}},
+	{Windows, "windows", "srvx.exe", ZIP, []string{".exe"}},
+	{Darwin, "darwin", "srvx", TarGZ, []string{".pkg"}},
+	{Linux, "linux", "srvx", TarGZ, []string{".deb", ".rpm"}},
 }
 
 func Systems() []string {

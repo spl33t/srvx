@@ -8,10 +8,21 @@ import (
 	"strings"
 	"testing"
 
+	sshcmd "github.com/spl33t/srvx/srvx-go/commands/ssh"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 	"github.com/spl33t/srvx/srvx-go/internal/testutil"
 )
+
+func captureInvocation(cmd cli.Command, run cli.Handler) cli.Command {
+	prepare := cmd.Prepare
+	cmd.Prepare = func(args []string) (cli.Prepared, error) {
+		prepared, err := prepare(args)
+		prepared.Run = run
+		return prepared, err
+	}
+	return cmd
+}
 
 func TestProjectFlagReachesEveryCommand(t *testing.T) {
 	entries, err := cli.List(handlers)
@@ -26,30 +37,29 @@ func TestProjectFlagReachesEveryCommand(t *testing.T) {
 			dir := t.TempDir()
 			cfg := project.Defaults(dir)
 			cfg.Server, cfg.User = "selected.example.com", "dev"
-			if len(entry.ServerPlatforms) > 0 {
-				cfg.ServerOS = entry.ServerPlatforms[0]
+			if len(entry.ServerNames()) > 0 {
+				cfg.ServerOS = entry.ServerNames()[0]
 			}
 			if err := project.Write(cfg); err != nil {
 				t.Fatal(err)
 			}
 			original := handlers[entry.ID]
 			t.Cleanup(func() { handlers[entry.ID] = original })
-			handler := original
 			var args []string
 			if entry.HelpOnEmpty {
 				args = []string{"--exec", "probe"}
 			}
 			invoked := false
-			handler.Run = func(_ context.Context, call cli.Invocation) error {
+			handler := captureInvocation(original, func(_ context.Context, call cli.Invocation) error {
 				invoked = true
-				if call.Dir != dir || (entry.HelpOnEmpty && call.Value("--exec") != "probe") {
-					t.Fatalf("wrong project or command arguments: dir=%q args=%q", call.Dir, call.Args)
+				if call.Dir != dir {
+					t.Fatalf("wrong project: dir=%q", call.Dir)
 				}
 				if entry.Project != cli.NoProject && (call.Config.Dir != dir || call.Config.Server != cfg.Server) {
 					t.Fatal("configuration was loaded from another project")
 				}
 				return nil
-			}
+			})
 			handlers[entry.ID] = handler
 			term, _, _ := testutil.Terminal(t, "")
 			params := append([]string{entry.ID}, args...)
@@ -80,20 +90,20 @@ func TestProjectFlagLoadsSelectedFilesWithoutChangingWorkingDirectory(t *testing
 	}
 	original := handlers["ssh"]
 	t.Cleanup(func() { handlers["ssh"] = original })
-	handler := original
+	handler := sshcmd.Command()
 	invoked := false
-	handler.Run = func(_ context.Context, call cli.Invocation) error {
+	handler.Run = func(_ context.Context, call cli.Invocation, opts sshcmd.Args) error {
 		invoked = true
 		key, err := call.Config.SSHKey()
 		if err != nil || string(key) != "selected-key" || call.Config.Passwords.SSH != "selected-password" || call.Config.Dir != selected {
 			t.Fatal("key, passwords or configuration came from the wrong project")
 		}
-		if call.Value("--run-file") != "./script.ps1" {
+		if opts.RunFile != "./script.ps1" {
 			t.Fatal("local script argument changed")
 		}
 		return nil
 	}
-	handlers["ssh"] = handler
+	handlers["ssh"] = handler.Register()
 	term, out, feedback := testutil.Terminal(t, "")
 	if err := run(t.Context(), term, t.TempDir(), []string{"--project=" + relative, "ssh", "--run-file", "./script.ps1"}); err != nil || !invoked {
 		t.Fatalf("selected project failed: %v, invoked=%v", err, invoked)
@@ -110,12 +120,11 @@ func TestProjectFlagSelectsDefaultMenuAndPreservesHelp(t *testing.T) {
 	dir := t.TempDir()
 	original := handlers["menu"]
 	t.Cleanup(func() { handlers["menu"] = original })
-	handler := original
 	invoked := false
-	handler.Run = func(_ context.Context, call cli.Invocation) error {
+	handler := captureInvocation(original, func(_ context.Context, call cli.Invocation) error {
 		invoked = call.Dir == dir
 		return nil
-	}
+	})
 	handlers["menu"] = handler
 	term, _, _ := testutil.Terminal(t, "")
 	if err := run(t.Context(), term, t.TempDir(), []string{"--project", dir}); err != nil || !invoked {
@@ -140,12 +149,11 @@ func TestProjectEnvironmentAndFlagPrecedence(t *testing.T) {
 	t.Setenv("PROJECT_DIR", "")
 	original := handlers["version"]
 	t.Cleanup(func() { handlers["version"] = original })
-	handler := original
 	var selected string
-	handler.Run = func(_ context.Context, call cli.Invocation) error {
+	handler := captureInvocation(original, func(_ context.Context, call cli.Invocation) error {
 		selected = call.Dir
 		return nil
-	}
+	})
 	handlers["version"] = handler
 	for _, test := range []struct {
 		name, project, projectDir, want string

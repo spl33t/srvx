@@ -20,13 +20,13 @@ type desktopActions struct {
 	browser  func(string) error
 }
 
-func forceInstallation(call cli.Invocation) bool {
-	return call.Has("--install") || slices.Contains(installAliases, strings.ToLower(call.Name))
+func forceInstallation(name string, args Args) bool {
+	return args.Install || slices.Contains(installAliases, strings.ToLower(name))
 }
 
-func Index(ctx context.Context, call cli.Invocation) error {
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
 	a, cfg := call.Terminal, call.Config
-	forceInstall := forceInstallation(call)
+	forceInstall := forceInstallation(call.Name, args)
 	return openDesktop(ctx, a, cfg, desktopActions{
 		services: checkServices, port: checkPort, install: installDesktop, browser: platform.OpenBrowser,
 	}, forceInstall)

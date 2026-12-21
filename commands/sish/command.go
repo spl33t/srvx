@@ -4,30 +4,43 @@ import (
 	"errors"
 
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
+	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
 
-func Command() cli.Command {
-	return cli.Command{
-		Label:           "Опубликовать локальное приложение (sish)",
-		Description:     "Доверенный HTTPS по IP для локального dev-сервера через SSH",
-		Order:           45,
-		NeedsSSHUser:    true,
-		ServerPlatforms: []string{"linux"},
-		Run:             Index,
-		Positionals:     []string{"install|status|порт"},
-		ChildCommand:    true,
-		Validate: func(o cli.Options) error {
-			if len(o.Child) != 0 && len(o.Args) > 0 && isServerAction(o.Args[0]) {
-				return errors.New("дочерняя команда после -- используется только при публикации приложения")
-			}
-			return nil
-		},
-		Flags: []cli.Flag{
-			{Name: "--ip", Aliases: []string{"-ip"}, Value: "IPv4", Description: "Публичный IPv4 сервера"},
-			{Name: "--port", Aliases: []string{"-port"}, Value: "443|8443..8499", Description: "HTTPS-порт туннеля"},
-			{Name: "--email", Aliases: []string{"-email"}, Value: "адрес", AllowEmpty: true, Description: "Адрес для Let's Encrypt при установке"},
-		},
-		Details: `srvx sish install [--ip IPv4] [--email адрес]
+type Args struct {
+	Target    Target
+	Port      project.SishHTTPSPort
+	IP, Email *string
+	Child     []string
+}
+
+type Target struct {
+	Action    project.SishAction
+	LocalPort project.SishLocalPort
+}
+
+func parseTarget(raw string) (Target, error) {
+	switch raw {
+	case "install":
+		return Target{Action: project.SishInstall}, nil
+	case "status":
+		return Target{Action: project.SishStatus}, nil
+	default:
+		port, err := project.ParseSishLocalPort(raw)
+		return Target{Action: project.SishTunnel, LocalPort: port}, err
+	}
+}
+
+func Command() cli.Definition[Args] {
+	return cli.Definition[Args]{
+		Meta: cli.Meta{
+			Label:        "Опубликовать локальное приложение (sish)",
+			Description:  "Доверенный HTTPS по IP для локального dev-сервера через SSH",
+			Order:        45,
+			NeedsSSHUser: true,
+			Servers:      []cli.ServerOS{cli.LinuxServer},
+
+			Details: `srvx sish install [--ip IPv4] [--email адрес]
 srvx sish status [--ip IPv4]
 srvx sish [3000] [--port 443|8443..8499] [--ip IPv4] [-- команда [аргументы...]]
 
@@ -67,7 +80,20 @@ HTTPS определяется автоматически. Для локальн
 
 Примеры для стандартного SSH находятся в /opt/sish/README.md.
 HTTPS-порты сохраняют корневые URL, WebSocket, SSE и Vite HMR.`,
+		},
+		Bind: func(f *cli.Flags, o *Args) {
+			cli.BindArgument(f, &o.Target, "install|status|порт", parseTarget)
+			f.Child(&o.Child)
+			f.OptionalString(&o.IP, cli.Value{Name: "--ip", Aliases: []string{"-ip"}, Metavar: "IPv4", Description: "Публичный IPv4 сервера"})
+			cli.BindValue(f, &o.Port, cli.Value{Name: "--port", Aliases: []string{"-port"}, Metavar: "443|8443..8499", Description: "HTTPS-порт туннеля"}, project.ParseSishHTTPSPort)
+			f.OptionalString(&o.Email, cli.Value{Name: "--email", Aliases: []string{"-email"}, Metavar: "адрес", AllowEmpty: true, Description: "Адрес для Let's Encrypt при установке"})
+		},
+		Validate: func(o Args) error {
+			if len(o.Child) != 0 && o.Target.Action != project.SishTunnel {
+				return errors.New("дочерняя команда после -- используется только при публикации приложения")
+			}
+			return nil
+		},
+		Run: Index,
 	}
 }
-
-func isServerAction(arg string) bool { return arg == "install" || arg == "status" }

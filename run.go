@@ -72,26 +72,25 @@ func execute(ctx context.Context, call cli.Invocation, entry cli.Command, args [
 		return entry.WriteHelp(call.Terminal.Out)
 	}
 	if !entry.SupportsClient(call.ClientOS) {
-		return fmt.Errorf("команда %q недоступна на %s. Поддерживаемые платформы — %s", entry.ID, call.ClientOS, strings.Join(entry.Platforms, ", "))
+		return fmt.Errorf("команда %q недоступна на %s. Поддерживаемые платформы — %s", entry.ID, call.ClientOS, strings.Join(entry.ClientNames(), ", "))
 	}
-	options, err := entry.Parse(args)
+	prepared, err := entry.Prepare(args)
 	if err != nil {
 		return fmt.Errorf("%s: %w. Справка: srvx %s --help", entry.ID, err, entry.ID)
 	}
-	call.Options = options
 	return call.Terminal.Action(ctx, entry.Label, func() error {
-		if entry.Project == cli.NoProject || call.NoProject {
-			return entry.Run(ctx, call)
+		if prepared.Project == cli.NoProject {
+			return prepared.Run(ctx, call)
 		}
-		return executeWithProject(ctx, call, entry)
+		return executeWithProject(ctx, call, entry, prepared)
 	})
 }
 
-func executeWithProject(ctx context.Context, call cli.Invocation, entry cli.Command) error {
+func executeWithProject(ctx context.Context, call cli.Invocation, entry cli.Command, prepared cli.Prepared) error {
 	cfg, err := project.Load(call.Dir, call.Terminal.Err)
-	if err != nil && entry.Project == cli.OptionalProject {
+	if err != nil && prepared.Project == cli.OptionalProject {
 		fmt.Fprintln(call.Terminal.Err, "[!] Конфигурация проекта недоступна:", err)
-		return entry.Run(ctx, call)
+		return prepared.Run(ctx, call)
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(call.Terminal.Err, "[!] В этой папке ещё нет srvx.toml. Запускаем инициализацию.")
@@ -100,8 +99,12 @@ func executeWithProject(ctx context.Context, call cli.Invocation, entry cli.Comm
 			return fmt.Errorf("команда init недоступна")
 		}
 		setup := call
-		setup.Name, setup.Options = "init", cli.Options{}
-		if err := init.Run(ctx, setup); err != nil {
+		setup.Name = "init"
+		initializer, prepareErr := init.Prepare(nil)
+		if prepareErr != nil {
+			return prepareErr
+		}
+		if err := initializer.Run(ctx, setup); err != nil {
 			return err
 		}
 		cfg, err = project.Load(call.Dir, call.Terminal.Err)
@@ -112,7 +115,7 @@ func executeWithProject(ctx context.Context, call cli.Invocation, entry cli.Comm
 	if !entry.SupportsServer(cfg.ServerOS) {
 		return fmt.Errorf("команда %q недоступна для сервера %s", entry.ID, cfg.ServerOS)
 	}
-	if entry.Project == cli.RequiredProject {
+	if prepared.Project == cli.RequiredProject {
 		if cfg.Tailscale {
 			if err := setupwindowsaccess.ImportReport(&cfg, call.Terminal.Err); err != nil {
 				return err
@@ -123,5 +126,5 @@ func executeWithProject(ctx context.Context, call cli.Invocation, entry cli.Comm
 		}
 	}
 	call.Config = cfg
-	return entry.Run(ctx, call)
+	return prepared.Run(ctx, call)
 }

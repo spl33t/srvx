@@ -30,7 +30,7 @@ func TestDiscoverCommandFactories(t *testing.T) {
 	}
 	source, err := registrySource(dir)
 	if err != nil || strings.Count(string(source), ".Command()") != 2 || strings.Contains(string(source), "notes") ||
-		!strings.Contains(string(source), "\"other-command\": cmd0.Command()") {
+		!strings.Contains(string(source), "\"other-command\": cmd0.Command().Register()") {
 		t.Fatalf("registry %s, error %v", source, err)
 	}
 	write("notes/index.go")

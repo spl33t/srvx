@@ -40,14 +40,14 @@ func regionConsole(t *testing.T) {
 	a := cli.New(os.Stdin, os.Stdout, &promptEvents{})
 	call := cli.Invocation{Config: project.Config{ServerOS: "windows", Server: "example.org"}, Terminal: a}
 	connect := func(func(remote) error) error { t.Fatal("decline or interrupt must not connect"); return nil }
-	call.Options = testutil.Options(t, Command(), "DE")
+	options := testutil.Options(t, Command(), "DE")
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt)
 	defer stop()
-	if err := a.Action(ctx, "REGION_PLAN", func() error { return runRegion(ctx, call, connect) }); err != nil {
+	if err := a.Action(ctx, "REGION_PLAN", func() error { return runRegion(ctx, call, options, connect) }); err != nil {
 		t.Fatal(err)
 	}
-	call.Options = cli.Options{}
-	err := a.Action(ctx, "REGION_INTERRUPT", func() error { return runRegion(ctx, call, connect) })
+	options = Args{}
+	err := a.Action(ctx, "REGION_INTERRUPT", func() error { return runRegion(ctx, call, options, connect) })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected interruption, got %v, signal %v", err, ctx.Err())
 	}

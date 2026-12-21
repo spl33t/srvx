@@ -10,25 +10,64 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/targets"
 )
 
+type ClientOS = targets.OS
+
+const (
+	WindowsClient = targets.Windows
+	MacClient     = targets.Darwin
+	LinuxClient   = targets.Linux
+)
+
+// ServerOS has no macOS variant. It cannot be passed as a client OS.
+type ServerOS uint8
+
+const (
+	WindowsServer ServerOS = iota + 1
+	LinuxServer
+)
+
+func (os ServerOS) String() string {
+	switch os {
+	case WindowsServer:
+		return targets.Windows.String()
+	case LinuxServer:
+		return targets.Linux.String()
+	}
+	return ""
+}
+
+func platformNames[T fmt.Stringer](systems []T) []string {
+	names := make([]string, len(systems))
+	for i, os := range systems {
+		names[i] = os.String()
+	}
+	return names
+}
+
+func (m Meta) ClientNames() []string {
+	if m.Clients == nil {
+		return targets.Systems()
+	}
+	return platformNames(m.Clients)
+}
+func (m Meta) ServerNames() []string { return platformNames(m.Servers) }
+
 func List(registry map[string]Command) ([]Command, error) {
 	list := make([]Command, 0, len(registry))
 	names := make(map[string]string, len(registry))
 	defaultID := ""
 	for id, entry := range registry {
 		entry.ID = id
-		if entry.Run == nil || entry.Label == "" || entry.Description == "" || entry.Project > NoProject {
+		if entry.Prepare == nil || entry.Label == "" || entry.Description == "" || entry.Project > NoProject {
 			return nil, fmt.Errorf("commands/%s/command.go: проверьте Run, Label, Description и Project", id)
 		}
-		if entry.Platforms == nil {
-			entry.Platforms = targets.Systems()
-		}
-		if len(entry.Platforms) == 0 {
+		if entry.Clients != nil && len(entry.Clients) == 0 {
 			return nil, fmt.Errorf("команда %q не поддерживает ни одну ОС клиента", id)
 		}
-		if err := validatePlatforms(id, "Platforms", entry.Platforms, targets.Systems()); err != nil {
+		if err := validatePlatforms(id, "Clients", entry.ClientNames()); err != nil {
 			return nil, err
 		}
-		if err := validatePlatforms(id, "ServerPlatforms", entry.ServerPlatforms, []string{"windows", "linux"}); err != nil {
+		if err := validatePlatforms(id, "Servers", entry.ServerNames()); err != nil {
 			return nil, err
 		}
 		if err := entry.validateFlags(); err != nil {
@@ -69,9 +108,9 @@ func Find(list []Command, name string) (Command, bool) {
 	return Command{}, false
 }
 
-func validatePlatforms(file, field string, values, supported []string) error {
+func validatePlatforms(file, field string, values []string) error {
 	for i, value := range values {
-		if !slices.Contains(supported, value) || slices.Contains(values[:i], value) {
+		if value == "" || slices.Contains(values[:i], value) {
 			return fmt.Errorf("%s содержит недопустимое или повторное значение %q в %s", file, value, field)
 		}
 	}
@@ -79,15 +118,15 @@ func validatePlatforms(file, field string, values, supported []string) error {
 }
 
 func (e Command) SupportsClient(os string) bool {
-	return e.Platforms == nil || slices.Contains(e.Platforms, os)
+	return slices.Contains(e.ClientNames(), os)
 }
 
 func (e Command) SupportsServer(os string) bool {
-	return len(e.ServerPlatforms) == 0 || slices.Contains(e.ServerPlatforms, os)
+	return len(e.Servers) == 0 || slices.Contains(e.ServerNames(), os)
 }
 
 func IsHelp(value string) bool {
-	return (Command{}).matches(helpFlag, value)
+	return (syntax{}).matches(helpFlag, value)
 }
 
 func WriteHelp(out io.Writer, list []Command) {
@@ -101,11 +140,11 @@ func WriteHelp(out io.Writer, list []Command) {
 		} else {
 			fmt.Fprintf(out, "  %-36s %s", names, entry.Description)
 		}
-		if entry.Platforms != nil && len(entry.Platforms) < len(targets.Systems()) {
-			fmt.Fprintf(out, " [клиент %s]", strings.Join(entry.Platforms, ", "))
+		if entry.Clients != nil && len(entry.Clients) < len(targets.Systems()) {
+			fmt.Fprintf(out, " [клиент %s]", strings.Join(entry.ClientNames(), ", "))
 		}
-		if len(entry.ServerPlatforms) > 0 {
-			fmt.Fprintf(out, " [сервер %s]", strings.Join(entry.ServerPlatforms, ", "))
+		if len(entry.Servers) > 0 {
+			fmt.Fprintf(out, " [сервер %s]", strings.Join(entry.ServerNames(), ", "))
 		}
 		fmt.Fprintln(out)
 	}

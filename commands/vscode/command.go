@@ -6,24 +6,31 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 )
 
-func Command() cli.Command {
-	return cli.Command{
-		Label:        "Открыть в VS Code",
-		Description:  "VS Code Remote-SSH",
-		Aliases:      []string{"code"},
-		Order:        20,
-		NeedsSSHUser: true,
-		Run:          Index,
-		Positionals:  []string{"REMOTE_PATH"},
-		Usage:        "[REMOTE_PATH | --update]",
-		Flags: []cli.Flag{
-			{Name: "--update", Aliases: []string{"-u"}, NoProject: true, Description: "Обновить расширение Remote-SSH без подключения к проекту"},
+type Args struct {
+	Update     bool
+	RemotePath string
+}
+
+func Command() cli.Definition[Args] {
+	return cli.Definition[Args]{
+		Meta: cli.Meta{
+			Label:        "Открыть в VS Code",
+			Description:  "VS Code Remote-SSH",
+			Aliases:      []string{"code"},
+			Order:        20,
+			NeedsSSHUser: true,
+			Usage:        "[REMOTE_PATH | --update]",
 		},
-		Validate: func(o cli.Options) error {
-			if o.Has("--update") && len(o.Args) > 0 {
+		Bind: func(f *cli.Flags, o *Args) {
+			f.Argument(&o.RemotePath, "REMOTE_PATH")
+			f.Bool(&o.Update, cli.Switch{Name: "--update", Aliases: []string{"-u"}, NoProject: true, Description: "Обновить расширение Remote-SSH без подключения к проекту"})
+		},
+		Validate: func(o Args) error {
+			if o.Update && o.RemotePath != "" {
 				return errors.New("vscode принимает один путь или --update")
 			}
 			return nil
 		},
+		Run: Index,
 	}
 }

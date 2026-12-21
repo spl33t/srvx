@@ -9,13 +9,13 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 )
 
-func Index(ctx context.Context, call cli.Invocation) error {
-	return runRegion(ctx, call, func(run func(remote) error) error {
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
+	return runRegion(ctx, call, args, func(run func(remote) error) error {
 		return withRemote(ctx, call, run)
 	})
 }
 
-func runRegion(ctx context.Context, call cli.Invocation, connect func(func(remote) error) error) error {
+func runRegion(ctx context.Context, call cli.Invocation, args Args, connect func(func(remote) error) error) error {
 	a, cfg := call.Terminal, call.Config
 	if !cfg.IsWindows() {
 		return errors.New("windows-region применима только к Windows-серверу")
@@ -23,7 +23,7 @@ func runRegion(ctx context.Context, call cli.Invocation, connect func(func(remot
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	o := regionOptions(call.Options)
+	o := regionOptions(args)
 	c, err := loadCatalog()
 	if err != nil {
 		return err

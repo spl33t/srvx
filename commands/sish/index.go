@@ -18,23 +18,17 @@ import (
 )
 
 type options struct {
-	action, ip, email string
-	local, port       int
-	command           []string
-	environment       []string
+	action      project.SishAction
+	ip, email   string
+	local, port int
+	command     []string
+	environment []string
 }
 
-func resolve(input cli.Options, server string) (options, error) {
-	o := options{action: "tunnel", command: input.Child}
+func resolve(input Args, server string) (options, error) {
+	o := options{action: input.Target.Action, command: input.Child}
 	explicit := project.SishOverrides{
-		IP: input.Lookup("--ip"), Email: input.Lookup("--email"), Port: input.Lookup("--port"),
-	}
-	if len(input.Args) > 0 {
-		if isServerAction(input.Args[0]) {
-			o.action = input.Args[0]
-		} else {
-			explicit.LocalPort = &input.Args[0]
-		}
+		IP: input.IP, Email: input.Email, Port: input.Port, LocalPort: input.Target.LocalPort,
 	}
 	settings, err := project.ResolveSish(o.action, server, explicit)
 	if err != nil {
@@ -46,9 +40,9 @@ func resolve(input cli.Options, server string) (options, error) {
 	return o, nil
 }
 
-func Index(ctx context.Context, call cli.Invocation) error {
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
 	a, cfg := call.Terminal, call.Config
-	o, err := resolve(call.Options, cfg.Server)
+	o, err := resolve(args, cfg.Server)
 	if err != nil {
 		return err
 	}
@@ -59,9 +53,9 @@ func Index(ctx context.Context, call cli.Invocation) error {
 		return errors.New("сервер sish поддерживается только на Linux")
 	}
 	switch o.action {
-	case "install":
+	case project.SishInstall:
 		return install(ctx, a, cfg, o)
-	case "status":
+	case project.SishStatus:
 		return status(ctx, a, cfg, o)
 	}
 	if o.local == 0 {
@@ -70,7 +64,8 @@ func Index(ctx context.Context, call cli.Invocation) error {
 		if err != nil {
 			return err
 		}
-		o.local, err = project.ParseSishLocalPort(answer)
+		port, err := project.ParseSishLocalPort(answer)
+		o.local = port.Number()
 		if err != nil {
 			return fmt.Errorf("локальный порт: %w", err)
 		}

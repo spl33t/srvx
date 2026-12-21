@@ -23,7 +23,7 @@ func TestCatalogAndHelp(t *testing.T) {
 		t.Fatal("missing regional data")
 	}
 	a, out, feedback := testutil.Terminal(t, "")
-	if err := Command().WriteHelp(a.Out); err != nil || feedback.Len() != 0 || !strings.Contains(out.String(), "Доступные пресеты") {
+	if err := Command().Register().WriteHelp(a.Out); err != nil || feedback.Len() != 0 || !strings.Contains(out.String(), "Доступные пресеты") {
 		t.Fatal("missing help", err)
 	}
 	seen := map[string]bool{}
@@ -74,11 +74,12 @@ func TestRegionDialogAndActions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, out, feedback := testutil.Terminal(t, tc.input)
-			call := cli.Invocation{Config: project.Config{ServerOS: "windows", Server: "server"}, Terminal: a, Options: testutil.Options(t, Command(), strings.Fields(tc.args)...)}
+			call := cli.Invocation{Config: project.Config{ServerOS: "windows", Server: "server"}, Terminal: a}
+			options := testutil.Options(t, Command(), strings.Fields(tc.args)...)
 			var steps string
 			var sent profile
 			connections := 0
-			err := runRegion(t.Context(), call, func(fn func(remote) error) error {
+			err := runRegion(t.Context(), call, options, func(fn func(remote) error) error {
 				connections++
 				return fn(func(script string, params any, w io.Writer) error {
 					switch script {
@@ -146,8 +147,8 @@ func TestInvalidOrIncompleteRegionNeverConnects(t *testing.T) {
 		if parseErr != nil {
 			continue
 		}
-		call := cli.Invocation{Terminal: a, Config: project.Config{ServerOS: "windows"}, Options: options}
-		err := runRegion(t.Context(), call, func(func(remote) error) error { t.Fatalf("unexpected connection for %q", args); return nil })
+		call := cli.Invocation{Terminal: a, Config: project.Config{ServerOS: "windows"}}
+		err := runRegion(t.Context(), call, options, func(func(remote) error) error { t.Fatalf("unexpected connection for %q", args); return nil })
 		if err == nil {
 			t.Fatalf("accepted %q", args)
 		}
@@ -187,8 +188,9 @@ func TestGeoSelectionAndServerValidation(t *testing.T) {
 func TestInspectionFailureStopsConfiguration(t *testing.T) {
 	for _, reply := range []string{"", "SRVX_REGION_INFO=?", "SRVX_REGION_INFO=e30=", "failure"} {
 		a, _, _ := testutil.Terminal(t, "")
-		call := cli.Invocation{Terminal: a, Config: project.Config{ServerOS: "windows"}, Options: testutil.Options(t, Command(), "DE", "--yes")}
-		err := runRegion(t.Context(), call, func(fn func(remote) error) error {
+		call := cli.Invocation{Terminal: a, Config: project.Config{ServerOS: "windows"}}
+		options := testutil.Options(t, Command(), "DE", "--yes")
+		err := runRegion(t.Context(), call, options, func(fn func(remote) error) error {
 			return fn(func(script string, params any, w io.Writer) error {
 				if script != inspectScript {
 					t.Fatal("unexpected apply")

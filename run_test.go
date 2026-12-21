@@ -8,10 +8,19 @@ import (
 	"strings"
 	"testing"
 
+	lxqt "github.com/spl33t/srvx/srvx-go/commands/lxqt"
+	sshcmd "github.com/spl33t/srvx/srvx-go/commands/ssh"
+	winrmcmd "github.com/spl33t/srvx/srvx-go/commands/winrm"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 	"github.com/spl33t/srvx/srvx-go/internal/testutil"
 )
+
+func testEntry(id, label string, mode cli.ProjectMode, run cli.Handler) cli.Command {
+	cmd := cli.Simple(cli.Meta{Label: label, Description: label, Project: mode}, run).Register()
+	cmd.ID = id
+	return cmd
+}
 
 func TestCLIProvidesLoadedProjectToHandler(t *testing.T) {
 	const id = "loaded-project-test"
@@ -25,14 +34,14 @@ func TestCLIProvidesLoadedProjectToHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	invoked := false
-	handlers[id] = cli.Command{ID: id, Label: id, Run: func(_ context.Context, call cli.Invocation) error {
+	handlers[id] = testEntry(id, id, cli.RequiredProject, func(_ context.Context, call cli.Invocation) error {
 		invoked = true
 		if call.Config.Server != "linux.example.com" || call.Config.User != "dev" || call.Config.Port != 22 || call.Config.Passwords.SSH != "loaded-password" || call.Config.Passwords.Sudo != "loaded-password" {
 			t.Fatal("handler received incomplete configuration")
 		}
 		_, err := call.Terminal.Out.Write([]byte("payload"))
 		return err
-	}}
+	})
 	term, out, feedback := testutil.Terminal(t, "")
 	call := cli.Invocation{Terminal: term, Dir: dir, ClientOS: runtime.GOOS, Entries: []cli.Command{handlers[id]}}
 	if err := dispatch(t.Context(), call, []string{id}); err != nil || !invoked || out.String() != "payload" {
@@ -48,14 +57,14 @@ func TestCLIInitializesMissingProjectBeforeLoading(t *testing.T) {
 	original := handlers["init"]
 	t.Cleanup(func() { handlers["init"] = original; delete(handlers, id) })
 	initialized, invoked := 0, false
-	handlers["init"] = cli.Command{Run: func(_ context.Context, call cli.Invocation) error {
+	handlers["init"] = testEntry("init", "init", cli.NoProject, func(_ context.Context, call cli.Invocation) error {
 		initialized++
 		return project.Write(project.Config{Dir: call.Dir, Server: "linux.example.com", User: "dev", ServerOS: "linux", Port: 22})
-	}}
-	handlers[id] = cli.Command{ID: id, Label: id, Run: func(_ context.Context, call cli.Invocation) error {
+	})
+	handlers[id] = testEntry(id, id, cli.RequiredProject, func(_ context.Context, call cli.Invocation) error {
 		invoked = call.Config.Server == "linux.example.com" && call.Config.User == "dev"
 		return nil
-	}}
+	})
 	term, _, _ := testutil.Terminal(t, "")
 	call := cli.Invocation{Terminal: term, Dir: t.TempDir(), ClientOS: runtime.GOOS, Entries: []cli.Command{handlers[id]}}
 	if err := dispatch(t.Context(), call, []string{id}); err != nil || initialized != 1 || !invoked {
@@ -88,24 +97,10 @@ func TestCLIExecPayloadDoesNotBecomeHelp(t *testing.T) {
 	if err := project.Write(project.Config{Dir: dir, Server: "windows.example.com", ServerOS: "windows", User: "dev", Port: 22}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ssh", "winrm"} {
-		original := handlers[name]
-		handler := original
-		invoked := false
-		handler.Run = func(_ context.Context, call cli.Invocation) error {
-			invoked = true
-			if call.Value("--exec") != "--help" || len(call.Args) != 0 {
-				t.Fatal("execution payload changed")
-			}
-			return nil
-		}
-		handlers[name] = handler
-		a, out, _ := testutil.Terminal(t, "")
-		err := run(t.Context(), a, dir, []string{name, "--exec", "--help"})
-		handlers[name] = original
-		if err != nil || !invoked || out.Len() != 0 {
-			t.Fatalf("%s execution payload was treated as help: %v", name, err)
-		}
+	_, ssh := captureArgs(t, dir, "ssh", sshcmd.Command(), "ssh", "--exec", "--help")
+	_, winrm := captureArgs(t, dir, "winrm", winrmcmd.Command(), "winrm", "--exec", "--help")
+	if ssh.Exec != "--help" || winrm.Exec != "--help" {
+		t.Fatal("execution payload was treated as help")
 	}
 }
 
@@ -139,10 +134,10 @@ func TestDispatchAlwaysProvidesCommandFeedback(t *testing.T) {
 	defer delete(handlers, id)
 	for _, result := range []error{nil, cli.Code(7), context.Canceled} {
 		a, out, feedback := testutil.Terminal(t, "")
-		handlers[id] = cli.Command{ID: id, Label: "Test action", Project: cli.NoProject, Run: func(context.Context, cli.Invocation) error {
+		handlers[id] = testEntry(id, "Test action", cli.NoProject, func(context.Context, cli.Invocation) error {
 			_, _ = out.WriteString("payload")
 			return result
-		}}
+		})
 		err := dispatch(t.Context(), cli.Invocation{Terminal: a, ClientOS: runtime.GOOS, Entries: []cli.Command{handlers[id]}}, []string{id})
 		if cli.ExitCode(err) != cli.ExitCode(result) || out.String() != "payload" || !strings.Contains(feedback.String(), "Test action: запускаем команду") {
 			t.Fatalf("command feedback or stdout changed: %v stdout=%s stderr=%s", err, out, feedback)
@@ -178,18 +173,10 @@ func TestLXQtIsOneCommandWithInstallationAliases(t *testing.T) {
 
 	// Installation aliases must reach the unified handler with their original
 	// name so an explicit install still forces setup even on an active server.
-	original := handlers["lxqt"]
-	t.Cleanup(func() { handlers["lxqt"] = original })
-	var invoked cli.Invocation
-	handler := original
-	handler.Run = func(_ context.Context, call cli.Invocation) error {
-		invoked = call
-		return nil
-	}
-	handlers["lxqt"] = handler
 	for _, name := range []string{"lxqt", "desktop", "install-lxqt", "install_lxqt", "installlxqt"} {
-		if err := run(t.Context(), a, dir, []string{name, "--install"}); err != nil || invoked.Name != name || !invoked.Has("--install") {
-			t.Fatalf("dispatch %s: name %q, args %v, error %v", name, invoked.Name, invoked.Args, err)
+		invoked, opts := captureArgs(t, dir, "lxqt", lxqt.Command(), name, "--install")
+		if invoked.Name != name || !opts.Install {
+			t.Fatalf("dispatch %s: name %q install %t", name, invoked.Name, opts.Install)
 		}
 	}
 }

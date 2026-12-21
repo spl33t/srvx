@@ -151,7 +151,7 @@ func TestUnifiedCommandOptions(t *testing.T) {
 		{name: "installlxqt", install: true},
 	} {
 		args, err := Command().Parse(tt.args)
-		install := forceInstallation(cli.Invocation{Name: tt.name, Options: args})
+		install := forceInstallation(tt.name, args)
 		if err != nil || install != tt.install {
 			t.Errorf("options %s %v: install %t, error %v", tt.name, tt.args, install, err)
 		}

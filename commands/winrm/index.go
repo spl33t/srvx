@@ -17,13 +17,13 @@ type actions struct {
 	run     func(context.Context, io.Writer, *winrm.Client, string, io.ReadCloser, io.Writer) error
 }
 
-func Index(ctx context.Context, call cli.Invocation) error {
-	return execute(ctx, call, actions{connect: Connect, run: Run})
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
+	return execute(ctx, call, args, actions{connect: Connect, run: Run})
 }
 
-func execute(ctx context.Context, call cli.Invocation, steps actions) error {
+func execute(ctx context.Context, call cli.Invocation, args Args, steps actions) error {
 	a := call.Terminal
-	script := call.Value("--exec")
+	script := args.Exec
 	if script == "" {
 		return errors.New("winrm требует --exec с командой")
 	}

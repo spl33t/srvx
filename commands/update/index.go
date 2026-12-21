@@ -10,7 +10,7 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/version"
 )
 
-func Index(ctx context.Context, call cli.Invocation) error {
+func Index(ctx context.Context, call cli.Invocation, args Args) error {
 	a := call.Terminal
 	fmt.Fprintf(a.Err, "[*] Текущая версия: %s. Проверяем GitHub Releases...\n", version.Value)
 	client := updater.NewClient()
@@ -26,7 +26,7 @@ func Index(ctx context.Context, call cli.Invocation) error {
 		fmt.Fprintf(a.Out, "Установлена %s; последний стабильный релиз — %s. Обновление не требуется.\n", version.Value, release.Tag)
 		return nil
 	}
-	if call.Has("--check") {
+	if args.Check {
 		fmt.Fprintf(a.Out, "Доступна %s (установлена %s).\n%s\n%s\n", release.Tag, version.Value, release.URL(), client.UpdateHint(ctx))
 		return nil
 	}

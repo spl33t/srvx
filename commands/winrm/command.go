@@ -2,18 +2,20 @@ package winrmcmd
 
 import "github.com/spl33t/srvx/srvx-go/internal/cli"
 
-func Command() cli.Command {
-	return cli.Command{
-		Label:           "PowerShell (WinRM)",
-		Description:     "Выполнить PowerShell-команду на Windows-сервере через WinRM",
-		Order:           12,
-		Hidden:          true,
-		ServerPlatforms: []string{"windows"},
-		Run:             Index,
-		Usage:           "--exec <команда>",
-		HelpOnEmpty:     true,
-		Flags:           []cli.Flag{cli.ExecFlag()},
-		Details: `Выполняет PowerShell-команду на Windows-сервере из srvx.toml.
+type Args struct{ Exec string }
+
+func Command() cli.Definition[Args] {
+	return cli.Definition[Args]{
+		Meta: cli.Meta{
+			Label:       "PowerShell (WinRM)",
+			Description: "Выполнить PowerShell-команду на Windows-сервере через WinRM",
+			Order:       12,
+			Hidden:      true,
+			Servers:     []cli.ServerOS{cli.WindowsServer},
+			Usage:       "--exec <команда>",
+			HelpOnEmpty: true,
+
+			Details: `Выполняет PowerShell-команду на Windows-сервере из srvx.toml.
 WinRM на сервере должен быть включён. Клиент работает на Windows, macOS и Linux.
 Сначала проверяет HTTPS на 5986 с проверкой сертификата, затем HTTP на 5985
 с шифрованием NTLM и подтверждением доверия к серверу.
@@ -24,5 +26,10 @@ WinRM на сервере должен быть включён. Клиент р�
 
 Пример запуска
   srvx winrm -e "Get-Service sshd"`,
+		},
+		Bind: func(f *cli.Flags, o *Args) {
+			f.Exec(&o.Exec)
+		},
+		Run: Index,
 	}
 }

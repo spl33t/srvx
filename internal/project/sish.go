@@ -9,10 +9,31 @@ import (
 	"strings"
 )
 
-// SishOverrides contains only explicitly supplied CLI arguments. A nil field
-// allows an environment default; an explicit empty value is still an override.
+type SishAction uint8
+
+const (
+	SishTunnel SishAction = iota
+	SishInstall
+	SishStatus
+)
+
+// Only validated ports may override the environment. The two port roles are
+// intentionally distinct, and the zero values represent omitted flags.
+type SishHTTPSPort struct{ number int }
+type SishLocalPort struct{ number int }
+
+func ParseSishHTTPSPort(value string) (SishHTTPSPort, error) {
+	port, err := ParsePort(value)
+	if err != nil || (port != 443 && (port < 8443 || port > 8499)) {
+		return SishHTTPSPort{}, errors.New("HTTPS-порт должен быть 443 или 8443..8499")
+	}
+	return SishHTTPSPort{port}, nil
+}
+
 type SishOverrides struct {
-	LocalPort, Port, IP, Email *string
+	LocalPort SishLocalPort
+	Port      SishHTTPSPort
+	IP, Email *string
 }
 
 type SishSettings struct {
@@ -23,8 +44,11 @@ type SishSettings struct {
 
 // ResolveSish applies CLI > environment > built-in/project defaults, validating
 // only settings used by the selected action. These defaults are never persisted.
-func ResolveSish(action, server string, explicit SishOverrides) (SishSettings, error) {
+func ResolveSish(action SishAction, server string, explicit SishOverrides) (SishSettings, error) {
 	settings := SishSettings{Port: 443}
+	if action > SishStatus {
+		return settings, errors.New("неизвестное действие sish")
+	}
 	resolve := func(override *string, fallback, flag string, names ...string) (string, string) {
 		if override != nil {
 			return *override, flag
@@ -42,35 +66,41 @@ func ResolveSish(action, server string, explicit SishOverrides) (SishSettings, e
 	if err := ValidateSishIP(settings.IP); err != nil {
 		return settings, fmt.Errorf("%s: %w", source, err)
 	}
-	if action == "tunnel" || explicit.Port != nil {
-		value, source := resolve(explicit.Port, "443", "--port", "SRVX_SISH_PORT")
-		port, err := ParsePort(value)
-		if err != nil || (port != 443 && (port < 8443 || port > 8499)) {
-			return settings, fmt.Errorf("%s: HTTPS-порт должен быть 443 или 8443..8499", source)
+	if action == SishTunnel && explicit.Port.number == 0 {
+		value, source := resolve(nil, "443", "--port", "SRVX_SISH_PORT")
+		port, err := ParseSishHTTPSPort(value)
+		if err != nil {
+			return settings, fmt.Errorf("%s: %w", source, err)
 		}
-		if action != "tunnel" && port != 443 {
+		explicit.Port = port
+	}
+	if port := explicit.Port.number; port != 0 {
+		if action != SishTunnel && port != 443 {
 			return settings, errors.New("--port используется только при публикации приложения")
 		}
 		settings.Port = port
 	}
-	if action == "tunnel" {
-		value, source := resolve(explicit.LocalPort, "", "локальный порт", "SRVX_SISH_LOCAL_PORT", "PORT")
-		if value != "" || explicit.LocalPort != nil {
-			port, err := ParseSishLocalPort(value)
-			if err != nil {
-				return settings, fmt.Errorf("%s: %w", source, err)
+	if action == SishTunnel {
+		settings.LocalPort = explicit.LocalPort.number
+		if settings.LocalPort == 0 {
+			value, source := resolve(nil, "", "локальный порт", "SRVX_SISH_LOCAL_PORT", "PORT")
+			if value != "" {
+				port, err := ParseSishLocalPort(value)
+				if err != nil {
+					return settings, fmt.Errorf("%s: %w", source, err)
+				}
+				settings.LocalPort = port.number
 			}
-			settings.LocalPort = port
 		}
 	}
-	if action == "install" || explicit.Email != nil {
+	if action == SishInstall || explicit.Email != nil {
 		value, source := resolve(explicit.Email, "", "--email", "SRVX_SISH_EMAIL")
 		if value != "" {
 			address, err := mail.ParseAddress(value)
 			if err != nil || address.Address != value || strings.ContainsAny(value, "\r\n") {
 				return settings, fmt.Errorf("%s: некорректный email", source)
 			}
-			if action != "install" {
+			if action != SishInstall {
 				return settings, errors.New("--email используется только с sish install")
 			}
 		}
@@ -79,12 +109,15 @@ func ResolveSish(action, server string, explicit SishOverrides) (SishSettings, e
 	return settings, nil
 }
 
-func ParseSishLocalPort(value string) (int, error) {
+func ParseSishLocalPort(value string) (SishLocalPort, error) {
 	if strings.TrimSpace(value) == "" {
-		return 0, errors.New("порт не указан")
+		return SishLocalPort{}, errors.New("порт не указан")
 	}
-	return ParsePort(value)
+	port, err := ParsePort(value)
+	return SishLocalPort{port}, err
 }
+
+func (p SishLocalPort) Number() int { return p.number }
 
 func ValidateSishIP(value string) error {
 	ip, err := netip.ParseAddr(value)

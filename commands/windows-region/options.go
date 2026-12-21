@@ -1,86 +1,57 @@
 package region
 
 import (
+	"cmp"
 	"errors"
 	"strconv"
 	"strings"
-
-	"github.com/spl33t/srvx/srvx-go/internal/cli"
 )
 
 type options struct {
 	code                          string
 	automatic, yes, check, wizard bool
-	changes                       []option
+	changes                       Changes
 }
-type option struct{ key, value string }
 
-func regionOptions(input cli.Options) options {
-	o := options{automatic: input.Has("--auto"), yes: input.Has("--yes"), check: input.Has("--check")}
-	if len(input.Args) > 0 {
-		o.code = strings.TrimSpace(input.Args[0])
+func parseGeoID(value string) (int, error) {
+	n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
+	if err != nil || n < 1 {
+		return 0, errors.New("GeoID должен быть положительным целым числом")
 	}
-	for _, flag := range input.Flags {
-		switch flag.Name {
-		case "--auto", "--yes", "--check":
-		case "--region":
-			o.code = strings.TrimSpace(flag.Value)
-		default:
-			o.changes = append(o.changes, option{strings.TrimPrefix(flag.Name, "--"), strings.TrimSpace(flag.Value)})
-		}
+	return int(n), nil
+}
+
+func regionOptions(input Args) options {
+	code := strings.TrimSpace(cmp.Or(input.Region, input.Code))
+	return options{
+		code: code, automatic: input.Auto, yes: input.Yes, check: input.Check, changes: input.Changes,
+		wizard: code == "" && !input.Auto && !input.Check && input.Changes == (Changes{}),
 	}
-	o.wizard = o.code == "" && !o.automatic && !o.check && len(o.changes) == 0
-	return o
 }
 
 func (c catalog) apply(p *profile, o options) error {
+	v := o.changes
 	p.CheckOnly = o.check
-	for _, arg := range o.changes {
-		v := arg.value
-		switch arg.key {
-		case "culture":
-			p.Culture = v
-		case "ui-lang":
-			p.UILanguage = v
-		case "system-locale":
-			p.SystemLocale = v
-		case "geoid":
-			n, err := strconv.ParseInt(v, 10, 32)
-			if err != nil || n < 1 {
-				return errors.New("GeoID должен быть положительным целым числом")
-			}
-			p.GeoId = int(n)
-		case "timezone":
-			p.TimeZone = v
-		case "keyboard":
-			p.KeyboardTip = v
-		case "input-lang":
-			p.InputLanguage = v
-		case "ntp":
-			p.NtpServers = v
-		case "hostname":
-			p.ComputerName = v
-		case "dns":
-			if err := c.setDNS(p, v); err != nil {
-				return err
-			}
-		case "keep-en-us":
-			p.KeepEnUsFallback = true
-		case "disable-ipv6":
-			p.DisableIPv6 = true
-		case "skip-lang":
-			p.SkipLanguageInstall = true
-		case "keep-ru-pack":
-			p.KeepRuLanguagePack = true
-		case "skip-network":
-			p.SkipNetworkHygiene = true
-		case "skip-privacy":
-			p.SkipPrivacy = true
-		case "physical":
-			p.SkipNetworkHygiene, p.SkipPrivacy = true, true
-		case "reboot":
-			p.Reboot = true
+	p.Culture = cmp.Or(strings.TrimSpace(v.Culture), p.Culture)
+	p.UILanguage = cmp.Or(strings.TrimSpace(v.UILanguage), p.UILanguage)
+	p.SystemLocale = cmp.Or(strings.TrimSpace(v.SystemLocale), p.SystemLocale)
+	p.GeoId = cmp.Or(v.GeoID, p.GeoId)
+	p.TimeZone = cmp.Or(strings.TrimSpace(v.TimeZone), p.TimeZone)
+	p.KeyboardTip = cmp.Or(strings.TrimSpace(v.Keyboard), p.KeyboardTip)
+	p.InputLanguage = cmp.Or(strings.TrimSpace(v.InputLanguage), p.InputLanguage)
+	p.NtpServers = cmp.Or(strings.TrimSpace(v.NTP), p.NtpServers)
+	p.ComputerName = cmp.Or(strings.TrimSpace(v.Hostname), p.ComputerName)
+	if v.DNS != "" {
+		if err := c.setDNS(p, strings.TrimSpace(v.DNS)); err != nil {
+			return err
 		}
 	}
+	p.KeepEnUsFallback = p.KeepEnUsFallback || v.KeepEnUS
+	p.DisableIPv6 = p.DisableIPv6 || v.DisableIPv6
+	p.SkipLanguageInstall = p.SkipLanguageInstall || v.SkipLanguage
+	p.KeepRuLanguagePack = p.KeepRuLanguagePack || v.KeepRuPack
+	p.SkipNetworkHygiene = p.SkipNetworkHygiene || v.SkipNetwork || v.Physical
+	p.SkipPrivacy = p.SkipPrivacy || v.SkipPrivacy || v.Physical
+	p.Reboot = p.Reboot || v.Reboot
 	return p.validate()
 }

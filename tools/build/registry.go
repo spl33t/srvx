@@ -46,7 +46,7 @@ func registrySource(dir string) ([]byte, error) {
 	}
 	source.WriteString(")\n\nvar handlers = map[string]cli.Command{\n")
 	for i, id := range ids {
-		fmt.Fprintf(&source, "%q: cmd%d.Command(),\n", id, i)
+		fmt.Fprintf(&source, "%q: cmd%d.Command().Register(),\n", id, i)
 	}
 	source.WriteString("}\n")
 	return format.Source(source.Bytes())
