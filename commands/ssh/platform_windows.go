@@ -8,9 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
-	"golang.org/x/term"
 )
 
 func openAgent() (io.ReadWriteCloser, error) {
@@ -28,7 +26,13 @@ type consoleReader struct {
 	once       sync.Once
 }
 
-func terminalInput(in *os.File) (io.ReadCloser, error) {
+func terminalInput(_ *os.File) (io.ReadCloser, error) {
+	// Give the pending ReadConsole its own lifetime. Cancelling I/O on
+	// stdin itself can consume the first key typed after the session.
+	console, err := os.Open("CONIN$")
+	if err != nil {
+		return nil, err
+	}
 	reader, writer := io.Pipe()
 	c := &consoleReader{PipeReader: reader, writer: writer, stop: make(chan struct{}), done: make(chan struct{})}
 	ready := make(chan error, 1)
@@ -39,6 +43,7 @@ func terminalInput(in *os.File) (io.ReadCloser, error) {
 		err := windows.DuplicateHandle(process, windows.CurrentThread(), process, &c.thread, 0, false, windows.DUPLICATE_SAME_ACCESS)
 		ready <- err
 		defer func() {
+			_ = console.Close()
 			c.mu.Lock()
 			if c.thread != 0 {
 				_ = windows.CloseHandle(c.thread)
@@ -58,7 +63,7 @@ func terminalInput(in *os.File) (io.ReadCloser, error) {
 				return
 			default:
 			}
-			n, err := in.Read(buffer)
+			n, err := console.Read(buffer)
 			if n > 0 {
 				if _, writeErr := writer.Write(buffer[:n]); writeErr != nil {
 					return
@@ -113,20 +118,16 @@ func prepareOutput(out io.Writer) func() {
 	_ = windows.SetConsoleMode(handle, mode|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING)
 	return func() { _ = windows.SetConsoleMode(handle, mode) }
 }
-func watchResize(ctx context.Context, in *os.File, session *ssh.Session) {
+
+func watchResize(ctx context.Context, check func()) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
-	width, height, _ := term.GetSize(int(in.Fd()))
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			w, h, err := term.GetSize(int(in.Fd()))
-			if err == nil && (w != width || h != height) {
-				width, height = w, h
-				_ = session.WindowChange(h, w)
-			}
+			check()
 		}
 	}
 }

@@ -50,5 +50,7 @@ func installPrepared(ctx context.Context, target, stage, tag string, feedback io
 	if err := replace(target, stage, feedback); err != nil {
 		return false, err
 	}
+	// Keep the installer metadata in step with the binary under the same lock.
+	recordInstalledVersion(target, tag, feedback)
 	return true, nil
 }

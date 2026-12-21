@@ -6,7 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/version"
 )
 
@@ -24,7 +25,7 @@ func main() {
 		mode = os.Args[1]
 	}
 	if err := dispatch(mode); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "[!]", err)
 		os.Exit(1)
 	}
 }
@@ -36,45 +37,40 @@ func dispatch(mode string) error {
 	if err := generateRegistry(); err != nil {
 		return err
 	}
+	if mode == "test" {
+		cmd := goCommand(runtime.GOOS, runtime.GOARCH, "test", "./...")
+		cmd.Stdout = os.Stdout
+		return runTool("Тесты Go", cmd)
+	}
+	tag, err := releaseTag()
+	if err != nil {
+		return err
+	}
 	switch mode {
-	case "test":
-		return goCommand(runtime.GOOS, runtime.GOARCH, "test", "./...")
 	case "build":
-		return build(runtime.GOOS, runtime.GOARCH)
-	case "release":
-		if err := os.MkdirAll("dist", 0755); err != nil {
-			return err
-		}
-		var sums strings.Builder
-		for _, osName := range []string{"windows", "darwin", "linux"} {
-			for _, arch := range []string{"amd64", "arm64"} {
-				if err := build(osName, arch); err != nil {
-					return err
-				}
-				name, err := pack(osName, arch)
-				if err != nil {
-					return err
-				}
-				data, err := os.ReadFile(filepath.Join("dist", name))
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(data), name)
-			}
-		}
-		return os.WriteFile("dist/SHA256SUMS", []byte(sums.String()), 0644)
+		return build(runtime.GOOS, runtime.GOARCH, tag)
+	case "release", "package":
+		return release(tag, mode == "package")
 	default:
-		return fmt.Errorf("usage: go run ./tools/build [build|test|release]")
+		return fmt.Errorf("usage: go run ./tools/build [build|test|release|package]")
 	}
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
-func goCommand(osName, arch string, args ...string) error {
+func goCommand(osName, arch string, args ...string) *exec.Cmd {
 	cmd := exec.Command("go", args...)
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+osName, "GOARCH="+arch)
-	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
-	return cmd.Run()
+	cmd.Stdin = os.Stdin
+	return cmd
+}
+
+func runTool(label string, cmd *exec.Cmd) error {
+	if cmd.Stdout == nil {
+		cmd.Stdout = os.Stderr
+	}
+	cmd.Stderr = os.Stderr
+	return cli.New(os.Stdin, os.Stdout, os.Stderr).Action(context.Background(), label, cmd.Run)
 }
 
 func binary(osName string) string {
@@ -84,27 +80,32 @@ func binary(osName string) string {
 	return "srvx"
 }
 
-func build(osName, arch string) error {
+func gitOutput(args ...string) string {
+	data, err := exec.Command("git", args...).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func releaseTag() (string, error) {
 	tag := os.Getenv("SRVX_VERSION")
 	if tag != "" && !version.Valid(tag) {
-		return fmt.Errorf("SRVX_VERSION must be a complete version such as v1.2.3")
-	}
-	gitOutput := func(args ...string) string {
-		data, err := exec.Command("git", args...).Output()
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(data))
-	}
-	commit := gitOutput("rev-parse", "--short=12", "HEAD")
-	if commit == "" {
-		commit = "unknown"
+		return "", fmt.Errorf("SRVX_VERSION must be a complete version such as v1.2.3")
 	}
 	if tag == "" {
 		tag = gitOutput("describe", "--tags", "--exact-match")
 		if !version.Valid(tag) || gitOutput("status", "--porcelain") != "" {
 			tag = "dev"
 		}
+	}
+	return tag, nil
+}
+
+func build(osName, arch, tag string) error {
+	commit := gitOutput("rev-parse", "--short=12", "HEAD")
+	if commit == "" {
+		commit = "unknown"
 	}
 	builtAt := time.Now().UTC().Format(time.RFC3339)
 	flags := []string{
@@ -114,8 +115,8 @@ func build(osName, arch string) error {
 		"-X=" + version.Module + "/internal/version.Stamp=" + version.StampValue(tag, commit, builtAt),
 	}
 	path := filepath.Join("dist", osName+"-"+arch, binary(osName))
-	fmt.Println("Building", path)
-	return goCommand(osName, arch, "build", "-trimpath", "-ldflags", strings.Join(flags, " "), "-o", path, ".")
+	cmd := goCommand(osName, arch, "build", "-trimpath", "-ldflags", strings.Join(flags, " "), "-o", path, ".")
+	return runTool(fmt.Sprintf("Сборка %s (%s)", path, tag), cmd)
 }
 
 func pack(osName, arch string) (string, error) {

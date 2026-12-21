@@ -22,9 +22,15 @@ concurrency:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }})
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+
+  package:
+    name: Package (${{ matrix.os }})
+    needs: test
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -33,7 +39,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
 
       - name: Set up Go
@@ -41,37 +47,112 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Generate command registry and run tests
-        run: go run ./tools/build test
+      - name: Install RPM tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm rpm2cpio cpio
+
+      - name: Set up NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          if (!(Test-Path "$nsis\makensis.exe")) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          $nsis >> $env:GITHUB_PATH
+
+      - name: Build native installers and portable archives
+        env:
+          SRVX_VERSION: ${{ inputs.tag || startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+        run: go run ./tools/build package
+
+      - name: Verify DEB and RPM packages
+        if: runner.os == 'Linux'
+        working-directory: dist
+        run: |
+          set -eo pipefail
+          for arch in amd64 arm64; do
+            rpm_arch=x86_64
+            if [[ "$arch" == arm64 ]]; then rpm_arch=aarch64; fi
+            deb=srvx-linux-$arch.deb
+            rpm=srvx-linux-$arch.rpm
+            test "$(dpkg-deb -f "$deb" Architecture)" = "$arch"
+            test "$(rpm -qp --qf '%{ARCH}' "$rpm")" = "$rpm_arch"
+            dpkg-deb -x "$deb" "deb-$arch"
+            cmp "linux-$arch/srvx" "deb-$arch/usr/bin/srvx"
+            rpm2cpio "$rpm" | cpio --quiet -i --to-stdout ./usr/bin/srvx | cmp - "linux-$arch/srvx"
+          done
+          deb-amd64/usr/bin/srvx version
+
+      - name: Test macOS installation for the current user
+        if: runner.os == 'macOS'
+        run: |
+          installer -pkg dist/srvx-darwin-universal.pkg -target CurrentUserHomeDirectory
+          lipo "$HOME/.local/bin/srvx" -verify_arch x86_64 arm64
+          test -w "$HOME/.local/bin"
+          login_shell=$(dscl /Search -read "/Users/$(id -un)" UserShell | awk '{print $2}')
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin "$login_shell" -lc 'test "$(command -v srvx)" = "$HOME/.local/bin/srvx" && srvx version'
+
+      - name: Test Windows setup, reinstall and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\srvx'
+          $setup = Resolve-Path 'dist\srvx-windows-amd64-setup.exe'
+          foreach ($attempt in 1..2) {
+            $proc = Start-Process -FilePath $setup -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+            if ($proc.ExitCode) { throw "Setup failed with code $($proc.ExitCode)" }
+          }
+          $entries = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+          if (@($entries | Where-Object { $_ -eq $dir }).Count -ne 1) { throw 'Incorrect user PATH' }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\srvx'
+          if ((Get-ItemPropertyValue -Path $key -Name InstallLocation) -ne $dir) { throw 'Incorrect install location' }
+          & "$dir\srvx.exe" version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $proc = Start-Process -FilePath "$dir\Uninstall.exe" -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+          if ($proc.ExitCode -or (Test-Path "$dir\srvx.exe") -or (Test-Path $key) -or
+              ([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $dir) {
+            throw 'Uninstall failed'
+          }
+
+      - name: Upload verified release files
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ runner.os }}
+          path: |
+            dist/srvx-*
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
 
   release:
-    name: Build and publish
+    name: Verify and publish
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download platform packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
-          persist-credentials: false
+          pattern: packages-*
+          path: packages
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
-      - name: Build release archives
-        env:
-          SRVX_VERSION: ${{ inputs.tag || github.ref_name }}
-        run: go run ./tools/build release
-
-      - name: Verify archive checksums
-        working-directory: dist
-        run: sha256sum --check SHA256SUMS
+      - name: Combine and verify checksums
+        run: |
+          mkdir dist
+          for os in Linux macOS Windows; do
+            cp "packages/packages-$os"/srvx-* dist/
+            cat "packages/packages-$os/SHA256SUMS" >> dist/SHA256SUMS
+          done
+          cd dist
+          sha256sum --check --strict SHA256SUMS
 
       - name: Publish GitHub Release
         env:
@@ -81,8 +162,21 @@ jobs:
         shell: bash
         run: |
           args=(--verify-tag --generate-notes --title "srvx $RELEASE_TAG")
+          url="$GITHUB_SERVER_URL/$GH_REPO/releases/download/$RELEASE_TAG"
+          notes=$(cat <<EOF
+          ## Установщики srvx
+
+          * [macOS для Intel и Apple Silicon]($url/srvx-darwin-universal.pkg)
+          * Windows — [x64]($url/srvx-windows-amd64-setup.exe) · [ARM64]($url/srvx-windows-arm64-setup.exe)
+          * Debian и Ubuntu — [x64]($url/srvx-linux-amd64.deb) · [ARM64]($url/srvx-linux-arm64.deb)
+          * Fedora и RHEL — [x64]($url/srvx-linux-amd64.rpm) · [ARM64]($url/srvx-linux-arm64.rpm)
+
+          После установки откройте новое окно терминала и выполните \`srvx version\`.
+          EOF
+          )
+          args+=(--notes "$notes")
           if [[ "$RELEASE_TAG" == *-* ]]; then
             args+=(--prerelease --latest=false)
           fi
           gh release create "$RELEASE_TAG" "${args[@]}" \
-            dist/*.zip dist/*.tar.gz dist/SHA256SUMS
+            dist/srvx-* dist/SHA256SUMS

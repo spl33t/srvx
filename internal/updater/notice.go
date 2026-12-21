@@ -65,9 +65,9 @@ func notify(ctx context.Context, feedback io.Writer, current, path string, clien
 	fresh := err == nil && json.Unmarshal(data, &cache) == nil && !cache.CheckedAt.After(now) && now.Sub(cache.CheckedAt) < 24*time.Hour
 	if !fresh {
 		fmt.Fprintln(feedback, "[*] Проверяем наличие новой версии srvx...")
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		release, err := client.Latest(ctx)
+		requestCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		release, err := client.Latest(requestCtx)
+		cancel()
 		cache = noticeCache{CheckedAt: now}
 		if err == nil {
 			cache.Tag = release.Tag
@@ -84,6 +84,6 @@ func notify(ctx context.Context, feedback io.Writer, current, path string, clien
 		}
 	}
 	if version.Newer(cache.Tag, current) {
-		fmt.Fprintf(feedback, "[!] Доступна новая версия srvx %s (установлена %s). Обновить: srvx update\n", cache.Tag, current)
+		fmt.Fprintf(feedback, "[!] Доступна новая версия srvx %s (установлена %s). %s\n", cache.Tag, current, client.UpdateHint(ctx))
 	}
 }

@@ -43,6 +43,7 @@ type Client struct {
 	http         *http.Client
 	apiURL       string
 	downloadBase string
+	packageOwner func(context.Context, string) (string, error)
 }
 
 func NewClient() *Client {
@@ -50,6 +51,7 @@ func NewClient() *Client {
 		http:         &http.Client{Timeout: 2 * time.Minute},
 		apiURL:       "https://api.github.com/repos/" + repository + "/releases/latest",
 		downloadBase: "https://github.com/" + repository + "/releases/download",
+		packageOwner: systemPackage,
 	}
 }
 

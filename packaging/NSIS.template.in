@@ -1,0 +1,93 @@
+Unicode true
+RequestExecutionLevel user
+ManifestDPIAware true
+Name "srvx @CPACK_PACKAGE_VERSION@ (@CPACK_SRVX_ARCH@)"
+OutFile "@CPACK_TOPLEVEL_DIRECTORY@/@CPACK_OUTPUT_FILE_NAME@"
+InstallDir "$LOCALAPPDATA\Programs\srvx"
+SetCompressor /SOLID lzma
+
+!include "MUI2.nsh"
+!include "x64.nsh"
+!define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\srvx"
+
+!define MUI_WELCOMEPAGE_TEXT "Мастер установит srvx в папку $INSTDIR и добавит её в PATH текущего пользователя.$\r$\n$\r$\nПараметры проектов не изменятся."
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TEXT "Откройте новое окно терминала и выполните srvx version для проверки установки."
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Russian"
+
+Function .onInit
+  !if "@CPACK_SRVX_ARCH@" == "arm64"
+    ${Unless} ${IsNativeARM64}
+      MessageBox MB_ICONSTOP "Для этого компьютера скачайте установщик srvx для amd64." /SD IDOK
+      Abort
+    ${EndUnless}
+  !endif
+FunctionEnd
+
+; NSIS strings can be shorter than a user's PATH. Read and write the raw
+; registry value in one process, without expanding %variables% or embedding
+; any part of the installation path in executable PowerShell code.
+!macro ChangePath action
+  System::Call 'kernel32::SetEnvironmentVariableW(w "SRVX_INSTALL_DIR", w "$INSTDIR") i.r0'
+  StrCmp $0 0 failed
+  nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "\
+    $$ErrorActionPreference = 'Stop'; \
+    $$key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); \
+    $$raw = $$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); \
+    $$dir = $$env:SRVX_INSTALL_DIR; \
+    $$items = @($$raw -split ';' | Where-Object { $$_ -ne $$dir }); \
+    if ('${action}' -eq 'add') { if (!$$raw) { $$items = @() }; $$items += $$dir }; \
+    $$value = $$items -join ';'; \
+    if ($$value -cne $$raw) { \
+      $$kind = if ($$raw) { $$key.GetValueKind('Path') } else { 'ExpandString' }; \
+      $$key.SetValue('Path', $$value, $$kind) }"`
+  Pop $0
+  StrCmp $0 0 done
+  failed:
+    MessageBox MB_ICONSTOP "Не удалось изменить PATH. Проверьте доступ к настройкам пользователя и повторите действие." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  done:
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
+!macroend
+
+Section
+  ClearErrors
+  SetOutPath "$INSTDIR"
+  File "@CPACK_TEMPORARY_DIRECTORY@\srvx.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "${UninstallKey}" "DisplayName" "srvx"
+  WriteRegStr HKCU "${UninstallKey}" "DisplayVersion" "@CPACK_PACKAGE_VERSION@"
+  WriteRegStr HKCU "${UninstallKey}" "Publisher" "@CPACK_PACKAGE_VENDOR@"
+  WriteRegStr HKCU "${UninstallKey}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UninstallKey}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "${UninstallKey}" "NoModify" 1
+  WriteRegDWORD HKCU "${UninstallKey}" "NoRepair" 1
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "Не удалось установить srvx. Закройте запущенные копии и проверьте доступ к папке установки." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  DetailPrint "Добавляем srvx в PATH..."
+  !insertmacro ChangePath add
+SectionEnd
+
+Section "Uninstall"
+  ClearErrors
+  Delete "$INSTDIR\srvx.exe"
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "Не удалось удалить srvx.exe. Закройте запущенные копии и повторите удаление." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  DetailPrint "Удаляем srvx из PATH..."
+  !insertmacro ChangePath remove
+  Delete "$INSTDIR\.srvx-go.update.lock"
+  Delete "$INSTDIR\Uninstall.exe"
+  DeleteRegKey HKCU "${UninstallKey}"
+  RMDir "$INSTDIR"
+SectionEnd

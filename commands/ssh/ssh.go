@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/spl33t/srvx/srvx-go/internal/platform"
-	"github.com/spl33t/srvx/srvx-go/internal/project"
-	"golang.org/x/crypto/ssh"
 	"io"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/spl33t/srvx/srvx-go/internal/platform"
+	"github.com/spl33t/srvx/srvx-go/internal/project"
+	"golang.org/x/crypto/ssh"
 )
 
 var ErrNoCredentials = errors.New("для автоматической проверки укажите SSH_KEY или SSH-пароль в password.txt")
@@ -50,6 +51,25 @@ func NewSession(ctx context.Context, cfg project.Config, auth Auth) (*ssh.Sessio
 	}
 	return auth.client.NewSession()
 }
+
+func runSession(ctx context.Context, session *ssh.Session, command string) error {
+	stop := context.AfterFunc(ctx, func() { _ = session.Close() })
+	defer stop()
+	var err error
+	if command == "" {
+		err = session.Shell()
+		if err == nil {
+			err = session.Wait()
+		}
+	} else {
+		err = session.Run(command)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return Result(err)
+}
+
 func Run(ctx context.Context, errs io.Writer, cfg project.Config, auth Auth, shell string, input io.Reader, stdout io.Writer, flags ...string) error {
 	client, err := clientFor(auth)
 	if err != nil {
@@ -60,24 +80,13 @@ func Run(ctx context.Context, errs io.Writer, cfg project.Config, auth Auth, she
 		return err
 	}
 	defer session.Close()
-	cancel := context.AfterFunc(ctx, func() { _ = session.Close() })
-	defer cancel()
 	session.Stdin, session.Stdout, session.Stderr = input, stdout, errs
 	client.report("[*] Выполняем команду на сервере...")
-	var runErr error
-	if shell == "" {
-		runErr = session.Shell()
-		if runErr == nil {
-			runErr = session.Wait()
-		}
-	} else {
-		runErr = session.Run(shell)
-	}
+	runErr := runSession(ctx, session, shell)
 	if ctx.Err() != nil {
 		client.report("[!] Выполнение удалённой команды отменено.")
 		return ctx.Err()
 	}
-	runErr = Result(runErr)
 	if runErr == nil {
 		client.report("[OK] Команда завершена.")
 	} else {

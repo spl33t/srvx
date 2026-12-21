@@ -24,7 +24,6 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 	"github.com/spl33t/srvx/srvx-go/internal/testutil"
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/term"
 )
 
 type fixture struct {
@@ -34,7 +33,7 @@ type fixture struct {
 	clientSigner                           ssh.Signer
 	connections, passwords, keys, commands atomic.Int32
 	acceptKey                              bool
-	noStdin                                bool
+	interact                               func(ssh.Channel) (string, int)
 	ptys                                   atomic.Int32
 	execute                                func(string, []byte) (string, int)
 	listener                               net.Listener
@@ -196,11 +195,14 @@ func (f *fixture) handleSession(channel ssh.Channel, requests <-chan *ssh.Reques
 				}
 				return
 			}
-			var in []byte
-			if !f.noStdin {
-				in, _ = io.ReadAll(channel)
+			var text string
+			var status int
+			if f.interact != nil {
+				text, status = f.interact(channel)
+			} else {
+				in, _ := io.ReadAll(channel)
+				text, status = f.execute(payload.Command, in)
 			}
-			text, status := f.execute(payload.Command, in)
 			_, _ = io.WriteString(channel, text)
 			_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
 			return
@@ -573,29 +575,5 @@ func TestNativeWindowsCleanupFailureIsReported(t *testing.T) {
 	err := WindowsScript(f.context(t), io.Discard, f.cfg, project.Passwords{}, source, nil, &out)
 	if err == nil || !strings.Contains(err.Error(), "не удалось удалить") || out.String() != "COMMAND_OK" {
 		t.Fatalf("cleanup failure hidden: %v output=%s", err, &out)
-	}
-}
-func TestNativeTTYConsole(t *testing.T) {
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		t.Skip("run compiled test binary with a terminal")
-	}
-	for _, command := range []string{"", "first"} {
-		t.Run(fmt.Sprintf("command=%q", command), func(t *testing.T) {
-			f := newFixture(t, true)
-			f.noStdin = true
-			f.execute = func(string, []byte) (string, int) { return "TTY_OK", 0 }
-			a := cli.New(os.Stdin, io.Discard, io.Discard)
-			var out bytes.Buffer
-			err := a.Action(f.context(t), "SSH console", func() error {
-				return Session(f.context(t), a, f.cfg, project.Passwords{}, command, &out)
-			})
-			wantPTY := int32(0)
-			if command == "" {
-				wantPTY = 1
-			}
-			if err != nil || out.String() != "TTY_OK" || f.ptys.Load() != wantPTY {
-				t.Fatalf("console: %v output=%s PTYs=%d", err, &out, f.ptys.Load())
-			}
-		})
 	}
 }

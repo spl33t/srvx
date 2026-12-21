@@ -21,6 +21,8 @@ update загружает архив для текущей ОС/архитект
 Настройки проекта, пароли и SSH-ключи не изменяются.
 Предварительные релизы и откат на старую версию не устанавливаются.
 Для замены нужны права записи в папку бинарника.
+Для установки из DEB или RPM используйте новый пакет из релиза.
+В Windows обновляется также версия в списке установленных программ.
 Работающие туннели продолжают использовать прежнюю версию до завершения.
 
 При интерактивном запуске релизной сборки наличие обновлений проверяется
@@ -50,7 +52,7 @@ func Index(ctx context.Context, call cli.Invocation) error {
 		return nil
 	}
 	if *check {
-		fmt.Fprintf(a.Out, "Доступна %s (установлена %s).\n%s\nОбновить: srvx update\n", release.Tag, version.Value, release.URL())
+		fmt.Fprintf(a.Out, "Доступна %s (установлена %s).\n%s\n%s\n", release.Tag, version.Value, release.URL(), client.UpdateHint(ctx))
 		return nil
 	}
 	target, err := updater.Executable()

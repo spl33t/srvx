@@ -76,32 +76,22 @@ func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passw
 	ctx = WithTerminal(ctx, a)
 	return WithAuth(ctx, cfg, p, func(auth Auth) error {
 		if command != "" {
-			input := io.Reader(a.In)
-			if term.IsTerminal(int(a.In.Fd())) {
-				reader, err := terminalInput(a.In)
-				if err != nil {
-					return err
-				}
-				defer reader.Close()
-				input = reader
-			}
 			remote := command
+			var prefix string
 			if !cfg.IsWindows() {
 				remote = "bash -c " + Quote(command)
 				if cfg.Sudo && cfg.User != "root" {
 					fmt.Fprintln(a.Err, "[*] auto_sudo включён: выполняем команду через sudo.")
-					var prefix string
 					var err error
 					remote, prefix, err = RootCommand(cfg, p, remote)
 					if err != nil {
 						return err
 					}
-					if prefix != "" {
-						input = io.MultiReader(strings.NewReader(prefix), input)
-					}
 				}
 			}
-			return Run(ctx, a.Err, cfg, auth, remote, input, out)
+			return withSessionInput(a.In, prefix, func(input io.Reader) error {
+				return Run(ctx, a.Err, cfg, auth, remote, input, out)
+			})
 		}
 		remote := ""
 		prefix := ""
@@ -151,6 +141,24 @@ func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passw
 	})
 }
 
+// Both interactive shells and --exec borrow stdin. Only terminal reads need
+// cancellation, and they must stop before the caller restores terminal modes.
+func withSessionInput(in *os.File, prefix string, run func(io.Reader) error) error {
+	var input io.Reader = in
+	if term.IsTerminal(int(in.Fd())) {
+		reader, err := terminalInput(in)
+		if err != nil {
+			return fmt.Errorf("подготовить ввод с терминала: %w", err)
+		}
+		defer reader.Close()
+		input = reader
+	}
+	if prefix != "" {
+		input = io.MultiReader(strings.NewReader(prefix), input)
+	}
+	return run(input)
+}
+
 func runShell(ctx context.Context, a *cli.IO, cfg project.Config, auth Auth, command, prefix string, out io.Writer) error {
 	session, err := NewSession(ctx, cfg, auth)
 	if err != nil {
@@ -159,10 +167,6 @@ func runShell(ctx context.Context, a *cli.IO, cfg project.Config, auth Auth, com
 	defer session.Close()
 	resume := a.PauseFeedback()
 	defer resume()
-	input := io.Reader(a.In)
-	if prefix != "" {
-		input = io.MultiReader(strings.NewReader(prefix), a.In)
-	}
 	session.Stdout, session.Stderr = out, a.Err
 	if term.IsTerminal(int(a.In.Fd())) {
 		width, height, err := term.GetSize(int(a.In.Fd()))
@@ -185,36 +189,22 @@ func runShell(ctx context.Context, a *cli.IO, cfg project.Config, auth Auth, com
 			return err
 		}
 		defer term.Restore(int(a.In.Fd()), state)
-		reader, err := terminalInput(a.In)
-		if err != nil {
-			return err
-		}
-		defer reader.Close()
-		input = reader
-		if prefix != "" {
-			input = io.MultiReader(strings.NewReader(prefix), reader)
-		}
 		restoreOutput := prepareOutput(out)
 		defer restoreOutput()
 		resizeCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		go watchResize(resizeCtx, a.In, session)
+		go watchResize(resizeCtx, func() {
+			w, h, err := term.GetSize(int(a.In.Fd()))
+			if err == nil && (w != width || h != height) {
+				width, height = w, h
+				_ = session.WindowChange(h, w)
+			}
+		})
 	}
-	session.Stdin = input
-	stop := context.AfterFunc(ctx, func() { _ = session.Close() })
-	defer stop()
-	if command == "" {
-		err = session.Shell()
-	} else {
-		err = session.Start(command)
-	}
-	if err == nil {
-		err = session.Wait()
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return Result(err)
+	return withSessionInput(a.In, prefix, func(input io.Reader) error {
+		session.Stdin = input
+		return runSession(ctx, session, command)
+	})
 }
 
 func SFTP(ctx context.Context, cfg project.Config, errs io.Writer) (project.Config, string, error) {

@@ -27,6 +27,20 @@ func (c *Client) Apply(ctx context.Context, release Release, target string, feed
 	if !version.Valid(release.Tag) || release.Draft || release.Prerelease || semver.Prerelease(release.Tag) != "" {
 		return false, errors.New("для обновления нужен стабильный релиз")
 	}
+	// Match the cleanup worker's Executable(): Windows 8.3 aliases and junctions
+	// must not produce different paths in the pending-update record.
+	absolute, err := filepath.Abs(target)
+	if err != nil {
+		return false, err
+	}
+	target, err = filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return false, fmt.Errorf("путь установленного бинарника: %w", err)
+	}
+	fmt.Fprintln(feedback, "[*] Проверяем способ установки srvx...")
+	if err := c.checkSelfUpdate(ctx, target); err != nil {
+		return false, fmt.Errorf("%w\n%s", err, release.URL())
+	}
 	name, err := assetName(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return false, err
@@ -35,16 +49,6 @@ func (c *Client) Apply(ctx context.Context, release Release, target string, feed
 		if err := release.asset(asset); err != nil {
 			return false, err
 		}
-	}
-	// Match the cleanup worker's Executable(): Windows 8.3 aliases and junctions
-	// must not produce different paths in the pending-update record.
-	target, err = filepath.Abs(target)
-	if err != nil {
-		return false, err
-	}
-	target, err = filepath.EvalSymlinks(target)
-	if err != nil {
-		return false, fmt.Errorf("путь установленного бинарника: %w", err)
 	}
 	fmt.Fprintln(feedback, "[*] Загружаем SHA256SUMS из того же релиза...")
 	response, err := c.get(ctx, c.assetURL(release.Tag, "SHA256SUMS"))

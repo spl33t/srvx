@@ -14,3 +14,5 @@ func replace(target, stage string, _ io.Writer) error {
 }
 
 func retryableCleanup(error) bool { return false }
+
+func recordInstalledVersion(string, string, io.Writer) {}

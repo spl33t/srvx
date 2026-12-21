@@ -55,6 +55,15 @@ func Newer(candidate, current string) bool {
 	return Valid(candidate) && (!Valid(current) || semver.Compare(candidate, current) > 0)
 }
 
+// PackageVersion is the version displayed by the Windows installer and
+// updater, and the base version for the other native packages.
+func PackageVersion(tag string) string {
+	if tag == "dev" {
+		return "0.0.0-dev"
+	}
+	return strings.TrimPrefix(semver.Canonical(tag), "v")
+}
+
 // ReadFile validates a downloaded Go executable without executing its code.
 func ReadFile(path string) (Info, error) {
 	file, err := os.Open(path)
