@@ -43,3 +43,8 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: go test -v -count=3 -run '^(TestNativeTTYConsole|TestRegionConsole)$' ./commands/ssh ./commands/windows-region
+
+      - name: Repeat process tree cleanup after normal and interrupted commands
+        env:
+          CGO_ENABLED: '0'
+        run: go test -count=10 -run '^TestRunStopsWholeTreeOnOperationExitAndCancellation$' ./internal/childprocess
