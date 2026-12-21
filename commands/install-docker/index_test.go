@@ -104,7 +104,7 @@ func TestInstallerRejectsInvalidInvocationBeforeSSH(t *testing.T) {
 		}
 	}
 	a, _, _ := testutil.Terminal(t, "")
-	if err := Index(t.Context(), cli.Invocation{Terminal: a, Args: []string{"--unknown"}}); err == nil {
+	if _, err := Command().Parse([]string{"--unknown"}); err == nil {
 		t.Fatal("unknown argument accepted")
 	}
 	ctx, cancel := context.WithCancel(t.Context())

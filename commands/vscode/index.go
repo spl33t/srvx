@@ -17,22 +17,9 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
 
-const Help = "srvx vscode [REMOTE_PATH]\nsrvx vscode --update"
-
-func WithoutConfig(args []string) bool {
-	return wantsUpdate(args)
-}
-
-func wantsUpdate(args []string) bool {
-	return len(args) > 0 && (strings.EqualFold(args[0], "--update") || strings.EqualFold(args[0], "-u"))
-}
-
 func Index(ctx context.Context, call cli.Invocation) error {
 	a, cfg, args := call.Terminal, call.Config, call.Args
-	update := wantsUpdate(args)
-	if len(args) > 1 {
-		return errors.New("vscode принимает один путь или --update")
-	}
+	update := call.Has("--update")
 	program, err := a.FindProgram(ctx, "VS Code", findVSCode)
 	if err != nil {
 		return err

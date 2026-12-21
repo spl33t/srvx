@@ -55,7 +55,7 @@ func testTerminalSession(t *testing.T) {
 		}
 		ctx := f.context(t)
 		err := a.Action(ctx, "SSH console", func() error {
-			return Index(ctx, cli.Invocation{Terminal: a, Config: f.cfg, Args: args})
+			return Index(ctx, cli.Invocation{Terminal: a, Config: f.cfg, Options: testutil.Options(t, Command(), args...)})
 		})
 		wantPTY := int32(0)
 		if len(args) == 0 {

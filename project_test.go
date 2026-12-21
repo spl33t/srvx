@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +14,7 @@ import (
 )
 
 func TestProjectFlagReachesEveryCommand(t *testing.T) {
-	entries, err := cli.List(slices.Sorted(maps.Keys(handlers)))
+	entries, err := cli.List(handlers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,20 +35,25 @@ func TestProjectFlagReachesEveryCommand(t *testing.T) {
 			original := handlers[entry.ID]
 			t.Cleanup(func() { handlers[entry.ID] = original })
 			handler := original
+			var args []string
+			if entry.HelpOnEmpty {
+				args = []string{"--exec", "probe"}
+			}
 			invoked := false
 			handler.Run = func(_ context.Context, call cli.Invocation) error {
 				invoked = true
-				if call.Dir != dir || !slices.Equal(call.Args, []string{"probe"}) {
+				if call.Dir != dir || (entry.HelpOnEmpty && call.Value("--exec") != "probe") {
 					t.Fatalf("wrong project or command arguments: dir=%q args=%q", call.Dir, call.Args)
 				}
-				if (entry.NeedsConfig || entry.OptionalConfig) && (call.Config.Dir != dir || call.Config.Server != cfg.Server) {
+				if entry.Project != cli.NoProject && (call.Config.Dir != dir || call.Config.Server != cfg.Server) {
 					t.Fatal("configuration was loaded from another project")
 				}
 				return nil
 			}
 			handlers[entry.ID] = handler
 			term, _, _ := testutil.Terminal(t, "")
-			if err := run(t.Context(), term, t.TempDir(), []string{entry.ID, "probe", "--project", dir}); err != nil || !invoked {
+			params := append([]string{entry.ID}, args...)
+			if err := run(t.Context(), term, t.TempDir(), append(params, "--project", dir)); err != nil || !invoked {
 				t.Fatalf("project selector did not reach command: %v, invoked=%v", err, invoked)
 			}
 		})
@@ -85,7 +88,7 @@ func TestProjectFlagLoadsSelectedFilesWithoutChangingWorkingDirectory(t *testing
 		if err != nil || string(key) != "selected-key" || call.Config.Passwords.SSH != "selected-password" || call.Config.Dir != selected {
 			t.Fatal("key, passwords or configuration came from the wrong project")
 		}
-		if !slices.Equal(call.Args, []string{"--run-file", "./script.ps1"}) {
+		if call.Value("--run-file") != "./script.ps1" {
 			t.Fatal("local script argument changed")
 		}
 		return nil

@@ -20,37 +20,16 @@ type desktopActions struct {
 	browser  func(string) error
 }
 
+func forceInstallation(call cli.Invocation) bool {
+	return call.Has("--install") || slices.Contains(installAliases, strings.ToLower(call.Name))
+}
+
 func Index(ctx context.Context, call cli.Invocation) error {
 	a, cfg := call.Terminal, call.Config
-	forceInstall, err := desktopOptions(call.Name, call.Args)
-	if err != nil {
-		return err
-	}
+	forceInstall := forceInstallation(call)
 	return openDesktop(ctx, a, cfg, desktopActions{
 		services: checkServices, port: checkPort, install: installDesktop, browser: platform.OpenBrowser,
 	}, forceInstall)
-}
-
-const Help = `Использование: srvx lxqt [--install]
-
-Без параметров проверяет LXQt/noVNC и открывает рабочий стол в браузере.
-Если рабочий стол не готов, предлагает установить и открыть, открыть URL или выйти.
-  --install  Установить или переустановить LXQt/noVNC и открыть рабочий стол.
-  --help     Показать эту справку без загрузки проекта.
-
-Алиас запуска: desktop.
-Алиасы установки и запуска: install-lxqt, install_lxqt, installlxqt.
-Установка поддерживает Ubuntu и требует root или auto_sudo=true.`
-
-func desktopOptions(name string, args []string) (bool, error) {
-	forceInstall := slices.Contains([]string{"install-lxqt", "install_lxqt", "installlxqt"}, strings.ToLower(name))
-	for _, arg := range args {
-		if arg != "--install" {
-			return false, fmt.Errorf("неизвестный параметр LXQt %q. Справка: srvx lxqt --help", arg)
-		}
-		forceInstall = true
-	}
-	return forceInstall, nil
 }
 
 func openDesktop(ctx context.Context, a *cli.IO, cfg project.Config, actions desktopActions, forceInstall bool) error {

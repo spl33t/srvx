@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
@@ -51,16 +50,17 @@ func shouldNotifyUpdate(args []string) bool {
 	if os.Getenv("SRVX_UPDATE_CHECK") == "0" || !version.Valid(version.Value) {
 		return false
 	}
-	_, args, err := cli.ParseProject(args)
-	if err != nil || cli.RequestsHelp(args) {
+	list, err := cli.List(handlers)
+	if err != nil {
+		return false
+	}
+	_, args, err = cli.ParseProject(args, list)
+	if err != nil {
 		return false
 	}
 	if len(args) == 0 {
 		return true
 	}
-	switch strings.ToLower(args[0]) {
-	case "version", "--version", "-v", "update", "help", "__wait-report":
-		return false
-	}
-	return !strings.HasPrefix(args[0], "__")
+	cmd, ok := cli.Find(list, args[0])
+	return ok && !cmd.SkipUpdateCheck && !cmd.RequestsHelp(args[1:])
 }

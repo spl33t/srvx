@@ -32,7 +32,7 @@ func TestUpdateNoticeDoesNotAffectHelpVersionOrExplicitUpdate(t *testing.T) {
 	old := version.Value
 	t.Cleanup(func() { version.Value = old })
 	version.Value = "v1.0.0"
-	for _, args := range [][]string{{"version"}, {"--version"}, {"-v"}, {"update"}, {"update", "--check"}, {"help"}, {"sish", "--help"}, {"__wait-report"}} {
+	for _, args := range [][]string{{"version"}, {"--version"}, {"-v"}, {"update"}, {"update", "--check"}, {"help"}, {"sish", "--help"}, {"region", "DE", "help"}, {"winrm"}, {"__wait-report"}} {
 		if shouldNotifyUpdate(args) {
 			t.Fatalf("unexpected startup check for %q", args)
 		}

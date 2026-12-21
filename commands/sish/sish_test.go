@@ -8,6 +8,14 @@ import (
 	"testing"
 )
 
+func parse(args []string, server string) (options, error) {
+	input, err := Command().Parse(args)
+	if err != nil {
+		return options{}, err
+	}
+	return resolve(input, server)
+}
+
 func TestRejectUnsafePublicationOptions(t *testing.T) {
 	clearSishEnvironment(t)
 	for _, args := range [][]string{

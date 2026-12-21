@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/spl33t/srvx/srvx-go/commands/setup-windows-access"
@@ -19,7 +17,11 @@ import (
 )
 
 func run(ctx context.Context, term *cli.IO, dir string, args []string) error {
-	selected, args, err := cli.ParseProject(args)
+	list, err := cli.List(handlers)
+	if err != nil {
+		return err
+	}
+	selected, args, err := cli.ParseProject(args, list)
 	if err != nil {
 		return err
 	}
@@ -34,10 +36,6 @@ func run(ctx context.Context, term *cli.IO, dir string, args []string) error {
 	if len(args) == 1 && args[0] == "__wait-report" {
 		return setupwindowsaccess.WaitReport(ctx, dir, term.Err)
 	}
-	list, err := cli.List(slices.Sorted(maps.Keys(handlers)))
-	if err != nil {
-		return err
-	}
 	call := cli.Invocation{Terminal: term, Dir: dir, ClientOS: runtime.GOOS, Entries: list}
 	call.Dispatch = func(ctx context.Context, args []string) error {
 		return dispatch(ctx, call, args)
@@ -49,7 +47,8 @@ func dispatch(ctx context.Context, call cli.Invocation, args []string) error {
 	if len(args) == 0 {
 		for _, entry := range call.Entries {
 			if entry.Default {
-				return execute(ctx, call, entry)
+				call.Name = entry.ID
+				return execute(ctx, call, entry, nil)
 			}
 		}
 		cli.WriteHelp(call.Terminal.Out, call.Entries)
@@ -60,43 +59,39 @@ func dispatch(ctx context.Context, call cli.Invocation, args []string) error {
 		cli.WriteHelp(call.Terminal.Out, call.Entries)
 		return nil
 	}
-	for _, entry := range call.Entries {
-		if strings.EqualFold(name, entry.ID) || slices.ContainsFunc(entry.Aliases, func(alias string) bool {
-			return strings.EqualFold(name, alias)
-		}) {
-			call.Name = name
-			call.Args = args[1:]
-			return execute(ctx, call, entry)
-		}
+	entry, ok := cli.Find(call.Entries, name)
+	if !ok {
+		return fmt.Errorf("неизвестная команда %q. Список: srvx help", args[0])
 	}
-	return fmt.Errorf("неизвестная команда %q. Список: srvx help", args[0])
+	call.Name = name
+	return execute(ctx, call, entry, args[1:])
 }
 
-func execute(ctx context.Context, call cli.Invocation, entry cli.Entry) error {
-	handler := handlers[entry.ID]
-	if handled, err := handler.HandleHelp(call, entry); handled {
-		return err
+func execute(ctx context.Context, call cli.Invocation, entry cli.Command, args []string) error {
+	if entry.RequestsHelp(args) {
+		return entry.WriteHelp(call.Terminal.Out)
 	}
 	if !entry.SupportsClient(call.ClientOS) {
 		return fmt.Errorf("команда %q недоступна на %s. Поддерживаемые платформы — %s", entry.ID, call.ClientOS, strings.Join(entry.Platforms, ", "))
 	}
-	independent := handler.WithoutConfig != nil && handler.WithoutConfig(call.Args)
-	if !independent {
-		return call.Terminal.Action(ctx, entry.Label, func() error {
-			return executeHandler(ctx, call, entry, handler)
-		})
+	options, err := entry.Parse(args)
+	if err != nil {
+		return fmt.Errorf("%s: %w. Справка: srvx %s --help", entry.ID, err, entry.ID)
 	}
-	return handler.Run(ctx, call)
+	call.Options = options
+	return call.Terminal.Action(ctx, entry.Label, func() error {
+		if entry.Project == cli.NoProject || call.NoProject {
+			return entry.Run(ctx, call)
+		}
+		return executeWithProject(ctx, call, entry)
+	})
 }
 
-func executeHandler(ctx context.Context, call cli.Invocation, entry cli.Entry, handler cli.Handler) error {
-	if !entry.NeedsConfig && !entry.OptionalConfig {
-		return handler.Run(ctx, call)
-	}
+func executeWithProject(ctx context.Context, call cli.Invocation, entry cli.Command) error {
 	cfg, err := project.Load(call.Dir, call.Terminal.Err)
-	if err != nil && entry.OptionalConfig {
+	if err != nil && entry.Project == cli.OptionalProject {
 		fmt.Fprintln(call.Terminal.Err, "[!] Конфигурация проекта недоступна:", err)
-		return handler.Run(ctx, call)
+		return entry.Run(ctx, call)
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(call.Terminal.Err, "[!] В этой папке ещё нет srvx.toml. Запускаем инициализацию.")
@@ -105,7 +100,7 @@ func executeHandler(ctx context.Context, call cli.Invocation, entry cli.Entry, h
 			return fmt.Errorf("команда init недоступна")
 		}
 		setup := call
-		setup.Args = nil
+		setup.Name, setup.Options = "init", cli.Options{}
 		if err := init.Run(ctx, setup); err != nil {
 			return err
 		}
@@ -117,7 +112,7 @@ func executeHandler(ctx context.Context, call cli.Invocation, entry cli.Entry, h
 	if !entry.SupportsServer(cfg.ServerOS) {
 		return fmt.Errorf("команда %q недоступна для сервера %s", entry.ID, cfg.ServerOS)
 	}
-	if !entry.OptionalConfig {
+	if entry.Project == cli.RequiredProject {
 		if cfg.Tailscale {
 			if err := setupwindowsaccess.ImportReport(&cfg, call.Terminal.Err); err != nil {
 				return err
@@ -128,5 +123,5 @@ func executeHandler(ctx context.Context, call cli.Invocation, entry cli.Entry, h
 		}
 	}
 	call.Config = cfg
-	return handler.Run(ctx, call)
+	return entry.Run(ctx, call)
 }

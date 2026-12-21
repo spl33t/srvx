@@ -15,20 +15,7 @@ import (
 //go:embed files/install.sh
 var installer string
 
-const Help = `Использование: srvx install-docker
-
-Устанавливает Docker Engine, Docker Compose и Buildx на сервер из srvx.toml.
-Поддерживаются Ubuntu и Debian с systemd; нужен root или auto_sudo=true.
-Использует официальный apt-репозиторий Docker и включает автозапуск службы.
-Повторный запуск проверяет установленный Docker без обновления пакетов.
-Конфликтующие пакеты требуют ручного удаления перед установкой.
-
-  --help  Показать эту справку без загрузки проекта.`
-
 func Index(ctx context.Context, call cli.Invocation) error {
-	if len(call.Args) != 0 {
-		return errors.New("использование: srvx install-docker; справка: srvx install-docker --help")
-	}
 	return install(ctx, call.Terminal, call.Config, actions{
 		withAuth: sshcmd.WithAuth, run: sshcmd.Run, clean: sshcmd.Clean,
 	})

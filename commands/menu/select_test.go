@@ -4,19 +4,23 @@ import (
 	"strings"
 	"testing"
 
+	lxqt "github.com/spl33t/srvx/srvx-go/commands/lxqt"
+	rdp "github.com/spl33t/srvx/srvx-go/commands/rdp"
+	sftp "github.com/spl33t/srvx/srvx-go/commands/sftp"
+	winscp "github.com/spl33t/srvx/srvx-go/commands/winscp"
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 	"github.com/spl33t/srvx/srvx-go/internal/testutil"
 )
 
 func TestMenuFiltersClientAndServerIndependently(t *testing.T) {
-	list, err := cli.List([]string{"winscp", "sftp", "rdp", "lxqt"})
+	list, err := cli.List(map[string]cli.Command{"winscp": winscp.Command(), "sftp": sftp.Command(), "rdp": rdp.Command(), "lxqt": lxqt.Command()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range list {
 		if list[i].ID == "winscp" {
-			list[i].Menu = true
+			list[i].Hidden = false
 		}
 	}
 	dir := t.TempDir()

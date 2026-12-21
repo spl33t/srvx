@@ -9,29 +9,6 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/cli"
 )
 
-func Help(a *cli.IO) error {
-	c, err := loadCatalog()
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(a.Out, usage)
-	for _, p := range c.Regions {
-		fmt.Fprintf(a.Out, "  %-6s %s\n", p.Code, p.Label)
-	}
-	fmt.Fprintln(a.Out, "\nПримеры запуска\n  srvx region --check\n  srvx region --auto\n  srvx region GE --yes\n  srvx region DE --dns Quad9 --hostname WS-DE-01")
-	return nil
-}
-
-func HelpRequested(args []string) bool {
-	for _, arg := range args {
-		switch strings.ToLower(strings.TrimLeft(arg, "-")) {
-		case "help", "h", "/?":
-			return true
-		}
-	}
-	return false
-}
-
 func Index(ctx context.Context, call cli.Invocation) error {
 	return runRegion(ctx, call, func(run func(remote) error) error {
 		return withRemote(ctx, call, run)
@@ -46,10 +23,7 @@ func runRegion(ctx context.Context, call cli.Invocation, connect func(func(remot
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	o, err := parseOptions(call.Args)
-	if err != nil {
-		return err
-	}
+	o := regionOptions(call.Options)
 	c, err := loadCatalog()
 	if err != nil {
 		return err

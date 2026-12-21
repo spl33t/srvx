@@ -34,7 +34,7 @@ func TestChildExitCancelsApplicationStartup(t *testing.T) {
 	cfg.Server, cfg.User = "8.8.8.8", "dev"
 	err = Index(ctx, cli.Invocation{
 		Terminal: term, Config: cfg,
-		Args: []string{strconv.Itoa(port), "--", self, "-test.run=^TestSishChildHelper$"},
+		Options: testutil.Options(t, Command(), strconv.Itoa(port), "--", self, "-test.run=^TestSishChildHelper$"),
 	})
 	if cli.ExitCode(err) != 37 || out.Len() != 0 {
 		t.Fatalf("child exit was lost or a tunnel was advertised: %v, stdout=%s", err, out)
@@ -64,7 +64,7 @@ func TestEnvironmentStartsChildWithoutPortPrompt(t *testing.T) {
 	cfg.Server, cfg.User = "private.example.com", "dev"
 	err = Index(ctx, cli.Invocation{
 		Terminal: term, Config: cfg,
-		Args: []string{"--", self, "-test.run=^TestSishChildHelper$"},
+		Options: testutil.Options(t, Command(), "--", self, "-test.run=^TestSishChildHelper$"),
 	})
 	if cli.ExitCode(err) != 37 || out.Len() != 0 || strings.Contains(feedback.String(), "нужен ввод") || !strings.Contains(feedback.String(), "SRVX_SISH_IP") {
 		t.Fatalf("bare sish failed or prompted: %v, stdout=%s, stderr=%s", err, out, feedback)

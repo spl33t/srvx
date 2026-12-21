@@ -32,11 +32,14 @@ func main() {
 }
 
 func dispatch(mode string) error {
-	if !exists("go.mod") || !exists("commands/contracts.go") {
+	if !exists("go.mod") || !exists("commands") {
 		return fmt.Errorf("run the build tool from the repository root")
 	}
 	if err := generateRegistry(); err != nil {
 		return err
+	}
+	if mode == "generate" {
+		return nil
 	}
 	if mode == "test" {
 		cmd := goCommand(runtime.GOOS, runtime.GOARCH, "test", "./...")
@@ -57,7 +60,7 @@ func dispatch(mode string) error {
 	case "release", "package":
 		return release(tag, mode == "package")
 	default:
-		return fmt.Errorf("usage: go run ./tools/build [build|test|release|package]")
+		return fmt.Errorf("usage: go run ./tools/build [generate|build|test|release|package]")
 	}
 }
 

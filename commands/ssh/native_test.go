@@ -401,7 +401,7 @@ func TestSSHReportsMissingAndEmptyCredentialsBeforeManualInput(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err = Index(ctx, cli.Invocation{Terminal: console, Dir: f.cfg.Dir, Config: cfg, Args: []string{"--exec", "first"}})
+			err = Index(ctx, cli.Invocation{Terminal: console, Dir: f.cfg.Dir, Config: cfg, Options: testutil.Options(t, Command(), "--exec", "first")})
 			if err != nil || out.String() != "FIRST" || f.connections.Load() != 1 || f.passwords.Load() != 1 {
 				t.Fatalf("manual fallback failed: %v stdout=%s stderr=%s", err, out, progress)
 			}

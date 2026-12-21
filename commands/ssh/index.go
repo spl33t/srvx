@@ -18,24 +18,15 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/terminal"
 )
 
-const Help = `srvx ssh
-srvx ssh --exec "команда"
-srvx ssh --run-file script.ps1 [--require-elevated|--check-only]
-
-Встроенный SSH/SFTP: внешние ssh и scp не требуются.
-Авторизация: SSH-ключ, затем пароль из password.txt или скрытый ввод.
-Linux: auto_sudo=true включает sudo; при отказе интерактивная сессия остаётся обычной.
-Windows: --exec выполняется в оболочке сервера, --run-file передаёт и удаляет PowerShell-сценарий.`
-
 func Index(ctx context.Context, call cli.Invocation) error {
-	a, cfg, args := call.Terminal, call.Config, call.Args
+	a, cfg := call.Terminal, call.Config
 	ctx = WithTerminal(ctx, a)
 	p := cfg.Passwords
-	if len(args) > 0 && strings.EqualFold(args[0], "--run-file") {
-		if !cfg.IsWindows() || len(args) < 2 || !platform.IsFile(args[1]) {
+	if file := call.Value("--run-file"); file != "" {
+		if !cfg.IsWindows() || !platform.IsFile(file) {
 			return errors.New("--run-file требует файл .ps1 и Windows-сервер")
 		}
-		path, err := filepath.Abs(args[1])
+		path, err := filepath.Abs(file)
 		if err != nil {
 			return err
 		}
@@ -46,31 +37,15 @@ func Index(ctx context.Context, call cli.Invocation) error {
 			cfg.User = user
 		}
 		var scriptArgs []string
-		for _, option := range args[2:] {
-			switch strings.ToLower(option) {
-			case "--require-elevated":
-				scriptArgs = append(scriptArgs, "-RequireElevated")
-			case "--check-only":
-				scriptArgs = append(scriptArgs, "-CheckOnly")
-			default:
-				return fmt.Errorf("неизвестный параметр --run-file: %s", option)
-			}
+		if call.Has("--require-elevated") {
+			scriptArgs = append(scriptArgs, "-RequireElevated")
+		}
+		if call.Has("--check-only") {
+			scriptArgs = append(scriptArgs, "-CheckOnly")
 		}
 		return WindowsScript(ctx, a.Err, cfg, p, path, scriptArgs, a.Out)
 	}
-	command := ""
-	if len(args) > 0 {
-		var err error
-		command, err = cli.ExecCommand("ssh", args)
-		if err != nil {
-			return err
-		}
-	}
-	return Session(ctx, a, cfg, p, command, a.Out)
-}
-
-func HelpRequested(args []string) bool {
-	return cli.HelpFirst(args)
+	return Session(ctx, a, cfg, p, call.Value("--exec"), a.Out)
 }
 
 func Session(ctx context.Context, a *cli.IO, cfg project.Config, p project.Passwords, command string, out io.Writer) error {

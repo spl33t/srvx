@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -18,46 +17,6 @@ import (
 	"github.com/spl33t/srvx/srvx-go/internal/project"
 )
 
-const Help = `srvx sish install [--ip IPv4] [--email адрес]
-srvx sish status [--ip IPv4]
-srvx sish [3000] [--port 443|8443..8499] [--ip IPv4] [-- команда [аргументы...]]
-
-install один раз настраивает /opt/sish: Docker Compose, sish, HAProxy,
-сертификат Let's Encrypt для IP и автоматическое продление каждые 6 часов.
-Нужны Linux с systemd, Docker Compose и root или auto_sudo=true.
-Если Docker или Compose недоступны на Ubuntu/Debian, предложит установку
-через srvx install-docker и продолжит развёртывание после согласия.
-Обычный SSH и существующие контейнеры не перенастраиваются.
-
-3000 — локальный HTTP/HTTPS-порт; протокол определяется автоматически.
-Локальный HTTPS-сертификат проверяется по системному хранилищу доверия.
-Соединение держится до Ctrl+C.
-По умолчанию адрес https://IP; --port 8443 даёт https://IP:8443.
-Другому приложению выберите другой порт из 8443..8499.
-Для туннеля используется только SSH-ключ из srvx.toml, без SSH-паролей.
-Если SERVER содержит непубличный IP или имя, укажите публичный --ip.
-Пропущенные параметры читаются из окружения:
-  локальный порт: SRVX_SISH_LOCAL_PORT, затем PORT;
-  --port: SRVX_SISH_PORT (иначе 443);
-  --ip: SRVX_SISH_IP (иначе server из srvx.toml);
-  --email: SRVX_SISH_EMAIL (только install);
-  --project: SRVX_PROJECT, затем PROJECT_DIR (иначе текущая папка).
-Явные аргументы имеют приоритет. Пустые переменные пропускаются.
-Если локальный порт не задан ни аргументом, ни окружением, спрашиваем его.
-
-Команда после -- запускает локальное приложение из текущей рабочей папки
-с текущим окружением. Например: srvx sish 3000 -- pnpm run dev:app.
-С окружением: workspace-env --watch -- srvx sish -- pnpm run dev:app.
-Ждём ответа HTTP/HTTPS до 30 секунд, затем открываем туннель.
-При завершении приложения закрываем туннель; при ошибке туннеля и Ctrl+C
-останавливаем приложение вместе с его дочерними процессами.
-Вывод приложения идёт в stderr; stdin остаётся у srvx для SSH-авторизации.
-Общий --project выбирает настройки srvx и не меняет папку приложения.
-
-Стандартный SSH тоже работает; готовые команды находятся в /opt/sish/README.md.
-HTTPS-порты сохраняют корневые URL, WebSocket, SSE и Vite HMR.
-Cookies одного IP общие для портов: задавайте приложениям разные имена cookies.`
-
 type options struct {
 	action, ip, email string
 	local, port       int
@@ -65,44 +24,18 @@ type options struct {
 	environment       []string
 }
 
-func parse(args []string, server string) (options, error) {
-	o := options{action: "tunnel", port: 443}
-	var explicit project.SishOverrides
-	var err error
-	args, o.command, err = childprocess.Split(args)
-	if err != nil {
-		return o, err
+func resolve(input cli.Options, server string) (options, error) {
+	o := options{action: "tunnel", command: input.Child}
+	explicit := project.SishOverrides{
+		IP: input.Lookup("--ip"), Email: input.Lookup("--email"), Port: input.Lookup("--port"),
 	}
-	if len(args) > 0 && (args[0] == "install" || args[0] == "status") {
-		o.action, args = args[0], args[1:]
-	} else if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		explicit.LocalPort = &args[0]
-		args = args[1:]
-	}
-	f := flag.NewFlagSet("sish", flag.ContinueOnError)
-	f.SetOutput(io.Discard)
-	ip := f.String("ip", "", "")
-	email := f.String("email", "", "")
-	port := f.String("port", "", "")
-	if err := f.Parse(args); err != nil {
-		return o, fmt.Errorf("sish: %w; справка: srvx sish --help", err)
-	}
-	if f.NArg() != 0 {
-		return o, fmt.Errorf("неизвестные аргументы sish: %s", strings.Join(f.Args(), " "))
-	}
-	if o.action != "tunnel" && len(o.command) != 0 {
-		return o, errors.New("дочерняя команда после -- используется только при публикации приложения")
-	}
-	f.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "ip":
-			explicit.IP = ip
-		case "email":
-			explicit.Email = email
-		case "port":
-			explicit.Port = port
+	if len(input.Args) > 0 {
+		if isServerAction(input.Args[0]) {
+			o.action = input.Args[0]
+		} else {
+			explicit.LocalPort = &input.Args[0]
 		}
-	})
+	}
 	settings, err := project.ResolveSish(o.action, server, explicit)
 	if err != nil {
 		return o, err
@@ -115,7 +48,7 @@ func parse(args []string, server string) (options, error) {
 
 func Index(ctx context.Context, call cli.Invocation) error {
 	a, cfg := call.Terminal, call.Config
-	o, err := parse(call.Args, cfg.Server)
+	o, err := resolve(call.Options, cfg.Server)
 	if err != nil {
 		return err
 	}

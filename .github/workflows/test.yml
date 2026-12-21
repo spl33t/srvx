@@ -39,6 +39,9 @@ jobs:
       - name: Generate the command registry and run all tests
         run: go run ./tools/build test
 
+      - name: Check that the committed command registry is current
+        run: git diff --exit-code -- registry_generated.go
+
       - name: Repeat interactive SSH, region wizard, Ctrl+C and terminal handoff
         env:
           CGO_ENABLED: '0'

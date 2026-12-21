@@ -1,5 +1,4 @@
 /dist/
-/registry_generated.go
 /srvx.exe
 /srvx
 config.bat

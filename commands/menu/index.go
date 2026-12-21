@@ -21,17 +21,17 @@ func Index(ctx context.Context, call cli.Invocation) error {
 	return call.Dispatch(ctx, []string{selected})
 }
 
-func selectCommand(a *cli.IO, dir string, cfg project.Config, clientOS string, list []cli.Entry) (string, error) {
+func selectCommand(a *cli.IO, dir string, cfg project.Config, clientOS string, list []cli.Command) (string, error) {
 	serverOS := cmp.Or(cfg.ServerOS, "linux")
 	fmt.Fprintln(a.Out, "srvx — меню действий")
 	fmt.Fprintln(a.Out, "Проект:", dir)
 	if cfg.Server == "" {
 		fmt.Fprintln(a.Out, "[!] Конфигурация проекта недоступна — команды подключения скрыты.")
 	}
-	var shown []cli.Entry
+	var shown []cli.Command
 	for _, entry := range list {
-		if !entry.Menu || !entry.SupportsClient(clientOS) || !entry.SupportsServer(serverOS) ||
-			(entry.NeedsConfig && cfg.Server == "") || (entry.NeedsSSHUser && cfg.IsWindows() && cfg.User == "") {
+		if entry.Hidden || !entry.SupportsClient(clientOS) || !entry.SupportsServer(serverOS) ||
+			(entry.Project == cli.RequiredProject && cfg.Server == "") || (entry.NeedsSSHUser && cfg.IsWindows() && cfg.User == "") {
 			continue
 		}
 		shown = append(shown, entry)

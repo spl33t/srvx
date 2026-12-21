@@ -6,6 +6,11 @@ import (
 	"testing"
 )
 
+var projectCommands = []Command{
+	{ID: "ssh", Flags: []Flag{ExecFlag(), {Name: "--run-file", Value: "file", Literal: true}}},
+	{ID: "winrm", Flags: []Flag{ExecFlag()}},
+}
+
 func TestProjectFlagPreservesCommandArguments(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -28,7 +33,7 @@ func TestProjectFlagPreservesCommandArguments(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := slices.Clone(tc.args)
-			dir, rest, err := ParseProject(tc.args)
+			dir, rest, err := ParseProject(tc.args, projectCommands)
 			if err != nil || dir != tc.dir || !slices.Equal(rest, tc.rest) {
 				t.Fatalf("dir=%q args=%q err=%v", dir, rest, err)
 			}
@@ -47,7 +52,7 @@ func TestProjectFlagRejectsMissingEmptyAndRepeatedValues(t *testing.T) {
 		{"--project=one", "ssh", "--project", "two"},
 		{"ssh", "--exec", "sensitive-command", "--project"},
 	} {
-		if _, _, err := ParseProject(args); err == nil || !strings.Contains(err.Error(), "--project") || strings.Contains(err.Error(), "sensitive-command") {
+		if _, _, err := ParseProject(args, projectCommands); err == nil || !strings.Contains(err.Error(), "--project") || strings.Contains(err.Error(), "sensitive-command") {
 			t.Fatalf("missing error or command exposed for %q: %v", args, err)
 		}
 	}

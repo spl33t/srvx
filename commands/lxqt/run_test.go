@@ -150,12 +150,13 @@ func TestUnifiedCommandOptions(t *testing.T) {
 		{name: "INSTALL_LXQT", install: true},
 		{name: "installlxqt", install: true},
 	} {
-		install, err := desktopOptions(tt.name, tt.args)
+		args, err := Command().Parse(tt.args)
+		install := forceInstallation(cli.Invocation{Name: tt.name, Options: args})
 		if err != nil || install != tt.install {
 			t.Errorf("options %s %v: install %t, error %v", tt.name, tt.args, install, err)
 		}
 	}
-	if _, err := desktopOptions("lxqt", []string{"--unknown"}); err == nil {
+	if _, err := Command().Parse([]string{"--unknown"}); err == nil {
 		t.Fatal("unknown option was accepted")
 	}
 }

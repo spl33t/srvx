@@ -8,27 +8,20 @@ import (
 )
 
 func TestHelpHandlesFlagsAndLiteralArguments(t *testing.T) {
+	cmd := Command{Flags: []Flag{ExecFlag(), {Name: "--run-file", Value: "file", Literal: true}}}
 	for _, tc := range []struct {
-		args              []string
-		firstOnly, wanted bool
+		args   []string
+		wanted bool
 	}{
-		{args: []string{"--HELP"}, wanted: true},
-		{args: []string{"install", "--help"}, wanted: true},
-		{args: []string{"--", "--help"}},
-		{args: []string{"--exec", "--help"}, firstOnly: true},
-		{args: []string{"--run-file", "--help"}, firstOnly: true},
+		{[]string{"--HELP"}, true},
+		{[]string{"install", "--help"}, true},
+		{[]string{"--", "--help"}, false},
+		{[]string{"--exec", "--help"}, false},
+		{[]string{"--run-file", "--help"}, false},
+		{[]string{"--run-file", "script.ps1", "--help"}, true},
 	} {
-		a, out, feedback := feedbackConsole(t)
-		handler := Handler{Help: TextHelp("command help")}
-		if tc.firstOnly {
-			handler.HelpWhen = HelpFirst
-		}
-		handled, err := handler.HandleHelp(Invocation{Terminal: a, Args: tc.args}, Entry{ID: "example"})
-		if err != nil || handled != tc.wanted {
-			t.Fatalf("help for %q: %v %v", tc.args, handled, err)
-		}
-		if tc.wanted && out.String() != "command help\n" || !tc.wanted && out.Len() != 0 || feedback.String() != "" {
-			t.Fatalf("help affected the wrong output stream: stdout=%s stderr=%s", out, feedback.String())
+		if cmd.RequestsHelp(tc.args) != tc.wanted {
+			t.Fatalf("help for %q", tc.args)
 		}
 	}
 }
@@ -37,31 +30,35 @@ type helpFailureWriter struct{}
 
 func (helpFailureWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
-func TestHelpFallsBackToMetadataAndPreservesOutputErrors(t *testing.T) {
-	a, out, _ := feedbackConsole(t)
-	entry := Entry{ID: "example", Description: "Example command"}
-	call := Invocation{Terminal: a, Args: []string{"--help"}}
-	if handled, err := (Handler{}).HandleHelp(call, entry); !handled || err != nil || !strings.Contains(out.String(), "srvx example") || !strings.Contains(out.String(), entry.Description) {
-		t.Fatalf("metadata help: %v %v %s", handled, err, out)
+func TestHelpUsesMetadataAndPreservesOutputErrors(t *testing.T) {
+	a, out, feedback := feedbackConsole(t)
+	entry := Command{ID: "example", Description: "Example command", Flags: []Flag{ExecFlag()}}
+	if err := entry.WriteHelp(a.Out); err != nil || feedback.String() != "" {
+		t.Fatal(err, feedback)
 	}
-	a.Out = helpFailureWriter{}
-	if handled, err := (Handler{Help: TextHelp("help")}).HandleHelp(call, entry); !handled || !errors.Is(err, io.ErrClosedPipe) {
-		t.Fatalf("output error was hidden: %v %v", handled, err)
+	for _, want := range []string{"srvx example", entry.Description, "--exec, -e", "--help", "--project"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("metadata help missing %q in %s", want, out)
+		}
+	}
+	if err := entry.WriteHelp(helpFailureWriter{}); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("output error was hidden: %v", err)
 	}
 }
 
 func TestExecCommandPreservesPayloadAndRejectsInvalidArguments(t *testing.T) {
+	cmd := Command{Flags: []Flag{ExecFlag()}}
 	for _, payload := range []string{"--help", "  Write-Output 'Привет'\nexit 17  "} {
 		for _, option := range []string{"--exec", "-e", "--EXEC"} {
-			got, err := ExecCommand("example", []string{option, payload})
-			if err != nil || got != payload {
-				t.Fatalf("payload changed: %q %v", got, err)
+			got, err := cmd.Parse([]string{option, payload})
+			if err != nil || got.Value("--exec") != payload {
+				t.Fatalf("payload changed: %q %v", got.Value("--exec"), err)
 			}
 		}
 	}
 	const sensitive = "sensitive-payload"
-	for _, args := range [][]string{nil, {"--exec"}, {"--exec", " "}, {"--unknown", sensitive}, {"--exec", sensitive, "extra"}} {
-		if _, err := ExecCommand("example", args); err == nil || strings.Contains(err.Error(), sensitive) {
+	for _, args := range [][]string{{"--exec"}, {"--exec", " "}, {"--unknown", sensitive}, {"--exec", sensitive, "extra"}} {
+		if _, err := cmd.Parse(args); err == nil || strings.Contains(err.Error(), sensitive) {
 			t.Fatal("invalid arguments accepted or command payload exposed")
 		}
 	}

@@ -1,41 +1,37 @@
 package cli
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
+	"cmp"
 	"fmt"
 	"io"
-	"io/fs"
 	"slices"
 	"strings"
 
-	"github.com/spl33t/srvx/srvx-go/commands"
 	"github.com/spl33t/srvx/srvx-go/internal/targets"
 )
 
-type Entry struct {
-	ID              string   `json:"id"`
-	Label           string   `json:"label"`
-	Description     string   `json:"description"`
-	Aliases         []string `json:"aliases"`
-	Order           int      `json:"order"`
-	Menu            bool     `json:"menu"`
-	Default         bool     `json:"default"`
-	NeedsConfig     bool     `json:"needsConfig"`
-	OptionalConfig  bool     `json:"optionalConfig"`
-	NeedsSSHUser    bool     `json:"needsSSHUser"`
-	Platforms       []string `json:"platforms"`
-	ServerPlatforms []string `json:"serverPlatforms"`
-}
-
-func List(ids []string) ([]Entry, error) {
-	list := make([]Entry, 0, len(ids))
-	names := make(map[string]string, len(ids))
+func List(registry map[string]Command) ([]Command, error) {
+	list := make([]Command, 0, len(registry))
+	names := make(map[string]string, len(registry))
 	defaultID := ""
-	for _, id := range ids {
-		entry, err := readContract(id)
-		if err != nil {
+	for id, entry := range registry {
+		entry.ID = id
+		if entry.Run == nil || entry.Label == "" || entry.Description == "" || entry.Project > NoProject {
+			return nil, fmt.Errorf("commands/%s/command.go: проверьте Run, Label, Description и Project", id)
+		}
+		if entry.Platforms == nil {
+			entry.Platforms = targets.Systems()
+		}
+		if len(entry.Platforms) == 0 {
+			return nil, fmt.Errorf("команда %q не поддерживает ни одну ОС клиента", id)
+		}
+		if err := validatePlatforms(id, "Platforms", entry.Platforms, targets.Systems()); err != nil {
+			return nil, err
+		}
+		if err := validatePlatforms(id, "ServerPlatforms", entry.ServerPlatforms, []string{"windows", "linux"}); err != nil {
+			return nil, err
+		}
+		if err := entry.validateFlags(); err != nil {
 			return nil, err
 		}
 		if entry.Default {
@@ -44,8 +40,11 @@ func List(ids []string) ([]Entry, error) {
 			}
 			defaultID = id
 		}
-		for _, name := range append([]string{entry.ID}, entry.Aliases...) {
+		for _, name := range append([]string{id}, entry.Aliases...) {
 			key := strings.ToLower(name)
+			if key == "" || strings.ContainsAny(key, " \t\r\n=") || key == "help" || IsHelp(key) || key == projectFlag.Name || key == "--" || strings.HasPrefix(key, "__") {
+				return nil, fmt.Errorf("команда %q использует недопустимое имя %q", id, name)
+			}
 			if first, ok := names[key]; ok {
 				return nil, fmt.Errorf("команды %q и %q используют имя %q", first, id, name)
 			}
@@ -53,49 +52,21 @@ func List(ids []string) ([]Entry, error) {
 		}
 		list = append(list, entry)
 	}
-	slices.SortFunc(list, func(a, b Entry) int {
-		if a.Order != b.Order {
-			return a.Order - b.Order
-		}
-		return strings.Compare(a.ID, b.ID)
+	slices.SortFunc(list, func(a, b Command) int {
+		return cmp.Or(cmp.Compare(a.Order, b.Order), strings.Compare(a.ID, b.ID))
 	})
 	return list, nil
 }
 
-func readContract(id string) (Entry, error) {
-	file := id + "/command.json"
-	data, err := commands.Contracts.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Entry{
-			ID: id, Label: id, Order: 100, Menu: true,
-			Platforms: targets.Systems(),
-		}, nil
+func Find(list []Command, name string) (Command, bool) {
+	for _, cmd := range list {
+		if strings.EqualFold(name, cmd.ID) || slices.ContainsFunc(cmd.Aliases, func(alias string) bool {
+			return strings.EqualFold(name, alias)
+		}) {
+			return cmd, true
+		}
 	}
-	if err != nil {
-		return Entry{}, err
-	}
-	var entry Entry
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if !json.Valid(data) {
-		return Entry{}, fmt.Errorf("%s содержит некорректный JSON", file)
-	}
-	if err := decoder.Decode(&entry); err != nil {
-		return Entry{}, fmt.Errorf("%s: %w", file, err)
-	}
-	if entry.ID != id || entry.Label == "" || entry.Description == "" {
-		return Entry{}, fmt.Errorf("%s должен содержать id каталога, label и description", file)
-	}
-	if len(entry.Platforms) == 0 {
-		return Entry{}, fmt.Errorf("%s должен содержать непустой массив platforms", file)
-	}
-	if err := validatePlatforms(file, "platforms", entry.Platforms, targets.Systems()); err != nil {
-		return Entry{}, err
-	}
-	if err := validatePlatforms(file, "serverPlatforms", entry.ServerPlatforms, []string{"windows", "linux"}); err != nil {
-		return Entry{}, err
-	}
-	return entry, nil
+	return Command{}, false
 }
 
 func validatePlatforms(file, field string, values, supported []string) error {
@@ -107,19 +78,19 @@ func validatePlatforms(file, field string, values, supported []string) error {
 	return nil
 }
 
-func (e Entry) SupportsClient(os string) bool {
-	return slices.Contains(e.Platforms, os)
+func (e Command) SupportsClient(os string) bool {
+	return e.Platforms == nil || slices.Contains(e.Platforms, os)
 }
 
-func (e Entry) SupportsServer(os string) bool {
+func (e Command) SupportsServer(os string) bool {
 	return len(e.ServerPlatforms) == 0 || slices.Contains(e.ServerPlatforms, os)
 }
 
 func IsHelp(value string) bool {
-	return strings.EqualFold(value, "--help") || strings.EqualFold(value, "-h") || value == "/?"
+	return (Command{}).matches(helpFlag, value)
 }
 
-func WriteHelp(out io.Writer, list []Entry) {
+func WriteHelp(out io.Writer, list []Command) {
 	fmt.Fprintln(out, "Использование: srvx [--project <папка>] <команда> [параметры]")
 	fmt.Fprintln(out, "Общий параметр --project <папка> выбирает проект для любой команды.")
 	fmt.Fprintln(out, "Без --project используется SRVX_PROJECT, затем PROJECT_DIR или текущая папка.")
@@ -130,7 +101,7 @@ func WriteHelp(out io.Writer, list []Entry) {
 		} else {
 			fmt.Fprintf(out, "  %-36s %s", names, entry.Description)
 		}
-		if len(entry.Platforms) < len(targets.Systems()) {
+		if entry.Platforms != nil && len(entry.Platforms) < len(targets.Systems()) {
 			fmt.Fprintf(out, " [клиент %s]", strings.Join(entry.Platforms, ", "))
 		}
 		if len(entry.ServerPlatforms) > 0 {
